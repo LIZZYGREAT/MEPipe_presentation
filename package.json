@@ -1,0 +1,16 @@
+{
+  "name": "mepipe-presentation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MEPipe 论文汇报源码工程骨架",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "check": "node scripts/check.mjs",
+    "preview": "node scripts/preview.mjs",
+    "render": "node src/animation/render.mjs",
+    "build": "node src/build.mjs"
+  }
+}

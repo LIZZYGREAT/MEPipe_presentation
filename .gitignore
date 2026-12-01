@@ -1,0 +1,24 @@
+# Dependencies and local configuration
+node_modules/
+.env
+.env.*
+!.env.example
+*.local
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Generated output; retain only the directory marker
+/.cache/*
+/dist/*
+/release/*
+!/release/.gitkeep
+*.pptx
+*.mp4
+~$*
+/playwright-report/
+/test-results/
+
+docs/private
