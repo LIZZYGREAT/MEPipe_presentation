@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>1F1B vs TeraPipe 激活值显存困境</title>
+  </head>
+  <body>
+    <svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg>
+    <script type="module">
+      import { initAnimation } from '../../../animation/runtime.mjs';
+      import { TOKENS, getTaskColor, getContrastInk } from '../../../theme/tokens.mjs';
+      import { validateSchedule } from '../../../shared/pipeline.mjs';
+
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const WIDTH = 1600;
+      const HEIGHT = 680;
+      const DURATION = 9.6;
+      const MAX_T = 12.0; // 统一时间标尺：1F1B 共 12 单位时长，TeraPipe (s=2) 共 10 单位时长
+
+      function el(tag, attrs = {}, parent = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+        }
+        if (parent) parent.appendChild(node);
+        return node;
+      }
+
+      // 构造严格对应论文 Figure 2 的 1F1B (DAPPLE) 调度：p=3, n=4，单任务耗时 1.0，单任务激活值 A/3
+      function build1F1BTasks() {
+        const tasks = [
+          // Stage 0
+          { id: 'd-f-m0-s0', kind: 'F', stage: 0, microBatch: 0, start: 0, duration: 1, dependsOn: [] },
+          { id: 'd-f-m1-s0', kind: 'F', stage: 0, microBatch: 1, start: 1, duration: 1, dependsOn: [] },
+          { id: 'd-f-m2-s0', kind: 'F', stage: 0, microBatch: 2, start: 2, duration: 1, dependsOn: [] },
+          { id: 'd-b-m0-s0', kind: 'B', stage: 0, microBatch: 0, start: 5, duration: 1, dependsOn: ['d-b-m0-s1'] },
+          { id: 'd-f-m3-s0', kind: 'F', stage: 0, microBatch: 3, start: 6, duration: 1, dependsOn: [] },
+          { id: 'd-b-m1-s0', kind: 'B', stage: 0, microBatch: 1, start: 7, duration: 1, dependsOn: ['d-b-m1-s1'] },
+          { id: 'd-b-m2-s0', kind: 'B', stage: 0, microBatch: 2, start: 9, duration: 1, dependsOn: ['d-b-m2-s1'] },
+          { id: 'd-b-m3-s0', kind: 'B', stage: 0, microBatch: 3, start: 11, duration: 1, dependsOn: ['d-b-m3-s1'] },
+
+          // Stage 1
+          { id: 'd-f-m0-s1', kind: 'F', stage: 1, microBatch: 0, start: 1, duration: 1, dependsOn: ['d-f-m0-s0'] },
+          { id: 'd-f-m1-s1', kind: 'F', stage: 1, microBatch: 1, start: 2, duration: 1, dependsOn: ['d-f-m1-s0'] },
+          { id: 'd-b-m0-s1', kind: 'B', stage: 1, microBatch: 0, start: 4, duration: 1, dependsOn: ['d-b-m0-s2'] },
+          { id: 'd-f-m2-s1', kind: 'F', stage: 1, microBatch: 2, start: 5, duration: 1, dependsOn: ['d-f-m2-s0'] },
+          { id: 'd-b-m1-s1', kind: 'B', stage: 1, microBatch: 1, start: 6, duration: 1, dependsOn: ['d-b-m1-s2'] },
+          { id: 'd-f-m3-s1', kind: 'F', stage: 1, microBatch: 3, start: 7, duration: 1, dependsOn: ['d-f-m3-s0'] },
+          { id: 'd-b-m2-s1', kind: 'B', stage: 1, microBatch: 2, start: 8, duration: 1, dependsOn: ['d-b-m2-s2'] },
+          { id: 'd-b-m3-s1', kind: 'B', stage: 1, microBatch: 3, start: 10, duration: 1, dependsOn: ['d-b-m3-s2'] },
+
+          // Stage 2
+          { id: 'd-f-m0-s2', kind: 'F', stage: 2, microBatch: 0, start: 2, duration: 1, dependsOn: ['d-f-m0-s1'] },
+          { id: 'd-b-m0-s2', kind: 'B', stage: 2, microBatch: 0, start: 3, duration: 1, dependsOn: ['d-f-m0-s2'] },
+          { id: 'd-f-m1-s2', kind: 'F', stage: 2, microBatch: 1, start: 4, duration: 1, dependsOn: ['d-f-m1-s1'] },
+          { id: 'd-b-m1-s2', kind: 'B', stage: 2, microBatch: 1, start: 5, duration: 1, dependsOn: ['d-f-m1-s2'] },
+          { id: 'd-f-m2-s2', kind: 'F', stage: 2, microBatch: 2, start: 6, duration: 1, dependsOn: ['d-f-m2-s1'] },
+          { id: 'd-b-m2-s2', kind: 'B', stage: 2, microBatch: 2, start: 7, duration: 1, dependsOn: ['d-f-m2-s2'] },
+          { id: 'd-f-m3-s2', kind: 'F', stage: 2, microBatch: 3, start: 8, duration: 1, dependsOn: ['d-f-m3-s1'] },
+          { id: 'd-b-m3-s2', kind: 'B', stage: 2, microBatch: 3, start: 9, duration: 1, dependsOn: ['d-f-m3-s2'] }
+        ];
+        const check = validateSchedule(tasks, { stages: 3 });
+        if (!check.ok) throw new Error(`1F1B schedule invalid: ${check.errors.join('; ')}`);
+        return tasks;
+      }
+
+      // 构造严格对应论文 Figure 3 的 TeraPipe (SPP, s=2) 调度：p=3, n=4, s=2，单切片耗时 0.5，单切片激活值 A/6
+      function buildTeraPipeTasks() {
+        const tasks = [];
+        for (let st = 0; st < 3; st++) {
+          for (let m = 0; m < 4; m++) {
+            for (let sl = 0; sl < 2; sl++) {
+              const halfIdx = 2 * m + sl + st;
+              const deps = [];
+              if (st > 0) deps.push(`t-f-m${m}-sl${sl}-st${st - 1}`);
+              if (sl > 0) deps.push(`t-f-m${m}-sl${sl - 1}-st${st}`);
+              tasks.push({
+                id: `t-f-m${m}-sl${sl}-st${st}`,
+                kind: 'F',
+                stage: st,
+                microBatch: m,
+                slice: sl,
+                start: halfIdx * 0.5,
+                duration: 0.5,
+                dependsOn: deps
+              });
+            }
+          }
+        }
+        for (let st = 2; st >= 0; st--) {
+          const baseHalf = 10 + (2 - st);
+          for (let m = 0; m < 4; m++) {
+            for (let order = 0; order < 2; order++) {
+              const sl = 1 - order; // 先反向 Slice 1，再反向 Slice 0
+              const halfIdx = baseHalf + 2 * m + order;
+              const deps = [];
+              if (st === 2 && sl === 1) {
+                deps.push(`t-f-m${m}-sl1-st2`);
+              }
+              if (st < 2) {
+                deps.push(`t-b-m${m}-sl${sl}-st${st + 1}`);
+              }
+              if (sl === 0) {
+                deps.push(`t-b-m${m}-sl1-st${st}`);
+              }
+              tasks.push({
+                id: `t-b-m${m}-sl${sl}-st${st}`,
+                kind: 'B',
+                stage: st,
+                microBatch: m,
+                slice: sl,
+                start: halfIdx * 0.5,
+                duration: 0.5,
+                dependsOn: deps
+              });
+            }
+          }
+        }
+        const check = validateSchedule(tasks, { stages: 3 });
+        if (!check.ok) throw new Error(`TeraPipe schedule invalid: ${check.errors.join('; ')}`);
+        return tasks;
+      }
+
+      function drawTopLegend(svg) {
+        const g = el('g', {}, svg);
+        const y = 14;
+        const h = 28;
+        let cx = 124;
+        const stroke = TOKENS.colors.gridLine;
+
+        const items = [
+          { label: '空闲气泡 (Bubble)', type: 'box', fill: '#FFFFFF', w: 235 },
+          { label: '前向传播 (F, 4个样本)', type: 'ramp', colors: TOKENS.colors.forwardRamp, w: 300 },
+          { label: '反向传播 (B, 4个样本)', type: 'ramp', colors: TOKENS.colors.backwardRamp, w: 300 },
+          { label: 'Stage 0 驻留激活值', type: 'box', fill: TOKENS.colors.activation, w: 250 }
+        ];
+
+        for (const it of items) {
+          let sw = 28;
+          if (it.type === 'ramp') {
+            const cell = 20;
+            sw = cell * it.colors.length;
+            it.colors.forEach((c, idx) => {
+              el('rect', { x: cx + idx * cell, y, width: cell, height: h, fill: c, stroke, 'stroke-width': 1.5 }, g);
+            });
+          } else {
+            el('rect', { x: cx, y, width: sw, height: h, fill: it.fill, stroke, 'stroke-width': 1.5 }, g);
+          }
+          const t = el(
+            'text',
+            {
+              x: cx + sw + 10,
+              y: y + 21,
+              'font-size': 20,
+              'font-weight': 500,
+              fill: TOKENS.colors.inkDark
+            },
+            g
+          );
+          t.textContent = it.label;
+          cx += it.w;
+        }
+      }
+
+      function createComparisonRow(svg, {
+        yTop,
+        headingLeft,
+        headingEmphasis,
+        tasks,
+        subSlots,
+        totalUnits = 12,
+        labelType,
+        memCapacity,
+        memBlockW,
+        memPeakLabel,
+        memNote
+      }) {
+        const gridX = 124;
+        const gridW = 936; // 12 units -> 78px per unit; half-unit -> 39px
+        const gridH = 180; // 3 stages -> 60px per row
+        const rowH = gridH / 3;
+        const unitW = gridW / totalUnits;
+        const cellW = gridW / subSlots;
+
+        // 行标题（整行统一无衬线黑体，仅以颜色区分层次，避免同句混排）
+        const titleNode = el('text', { x: gridX, y: yTop, 'font-family': 'var(--font-sans)', 'font-size': 23, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg);
+        const s1 = el('tspan', { 'font-family': 'var(--font-sans)' }, titleNode);
+        s1.textContent = headingLeft + '  ';
+        const s2 = el('tspan', { 'font-family': 'var(--font-sans)', fill: TOKENS.colors.accent, 'font-weight': 600 }, titleNode);
+        s2.textContent = headingEmphasis;
+
+        const gridY = yTop + 16;
+
+        // 背景网格与 Stage 标签
+        for (let s = 0; s < 3; s++) {
+          const ry = gridY + s * rowH;
+          const stLabel = el(
+            'text',
+            {
+              x: gridX - 16,
+              y: ry + rowH / 2 + 7,
+              'text-anchor': 'end',
+              'font-size': 21,
+              'font-weight': 600,
+              fill: TOKENS.colors.inkDark
+            },
+            svg
+          );
+          stLabel.textContent = `Stage ${s}`;
+
+          for (let c = 0; c < subSlots; c++) {
+            el(
+              'rect',
+              {
+                x: gridX + c * cellW,
+                y: ry,
+                width: cellW,
+                height: rowH,
+                fill: '#FFFFFF',
+                stroke: TOKENS.colors.borderSubtle,
+                'stroke-width': 1
+              },
+              svg
+            );
+          }
+          el(
+            'rect',
+            {
+              x: gridX,
+              y: ry,
+              width: gridW,
+              height: rowH,
+              fill: 'none',
+              stroke: TOKENS.colors.gridLine,
+              'stroke-width': 1.8
+            },
+            svg
+          );
+        }
+
+        // 任务块
+        const taskGroup = el('g', {}, svg);
+        const activeGroup = el('g', {}, svg);
+
+        const renderedTasks = tasks.map((task) => {
+          const tx = gridX + task.start * unitW;
+          const ty = gridY + task.stage * rowH;
+          const tw = task.duration * unitW;
+          const fill = getTaskColor(task.kind, task.microBatch, { useRamp: true });
+          const ink = getContrastInk(fill);
+
+          const g = el('g', { opacity: 0 }, taskGroup);
+          el(
+            'rect',
+            {
+              x: tx,
+              y: ty,
+              width: tw,
+              height: rowH,
+              fill,
+              stroke: TOKENS.colors.gridLine,
+              'stroke-width': 1.6
+            },
+            g
+          );
+
+          const textStr = labelType === 'slice' ? String(task.slice) : `${task.kind}${task.microBatch}`;
+          const fSize = labelType === 'slice' ? 21 : 22;
+          const lbl = el(
+            'text',
+            {
+              x: tx + tw / 2,
+              y: ty + rowH / 2 + 8,
+              'text-anchor': 'middle',
+              'font-size': fSize,
+              'font-weight': 700,
+              fill: ink
+            },
+            g
+          );
+          lbl.textContent = textStr;
+
+          if (labelType === 'slice') {
+            const sub = el(
+              'text',
+              {
+                x: tx + tw / 2,
+                y: ty + 14,
+                'text-anchor': 'middle',
+                'font-size': 10.5,
+                'font-weight': 700,
+                fill: ink,
+                opacity: 0.88
+              },
+              g
+            );
+            sub.textContent = `${task.kind}${task.microBatch}`;
+          }
+
+          const activeBorder = el(
+            'rect',
+            {
+              x: tx + 1.5,
+              y: ty + 1.5,
+              width: tw - 3,
+              height: rowH - 3,
+              fill: 'none',
+              stroke: TOKENS.colors.inkDark,
+              'stroke-width': 3.2,
+              opacity: 0
+            },
+            activeGroup
+          );
+
+          return { task, g, activeBorder };
+        });
+
+        // 右侧无框显存对照区（纯白底悬浮）
+        const meterX = 1106;
+        const meterLabel = el(
+          'text',
+          {
+            x: meterX,
+            y: gridY + 22,
+            'font-size': 20,
+            'font-weight': 600,
+            fill: TOKENS.colors.inkMuted
+          },
+          svg
+        );
+        meterLabel.textContent = 'Stage 0 实时驻留激活值';
+
+        const barY = gridY + 38;
+        const barH = 42;
+        const gap = 6;
+        const memSlots = [];
+        for (let i = 0; i < memCapacity; i++) {
+          const bx = meterX + i * (memBlockW + gap);
+          el(
+            'rect',
+            {
+              x: bx,
+              y: barY,
+              width: memBlockW,
+              height: barH,
+              fill: '#F1F5F9',
+              stroke: TOKENS.colors.border,
+              'stroke-width': 1.2
+            },
+            svg
+          );
+          const fillRect = el(
+            'rect',
+            {
+              x: bx,
+              y: barY,
+              width: memBlockW,
+              height: barH,
+              fill: TOKENS.colors.activation,
+              stroke: TOKENS.colors.gridLine,
+              'stroke-width': 1.4,
+              opacity: 0
+            },
+            svg
+          );
+          memSlots.push(fillRect);
+        }
+
+        // 峰值显存结论（克制使用宋体，此处统一用加粗黑体与暗红高亮）
+        const peakText = el(
+          'text',
+          {
+            x: meterX,
+            y: barY + barH + 50,
+            'font-family': 'var(--font-sans)',
+            'font-size': 33,
+            'font-weight': 700,
+            fill: TOKENS.colors.highlight,
+            opacity: 0.25
+          },
+          svg
+        );
+        peakText.textContent = memPeakLabel;
+
+        const noteText = el(
+          'text',
+          {
+            x: meterX,
+            y: barY + barH + 86,
+            'font-family': 'var(--font-sans)',
+            'font-size': 20,
+            'font-weight': 500,
+            fill: TOKENS.colors.ink
+          },
+          svg
+        );
+        noteText.textContent = memNote;
+
+        function update(logicalT) {
+          let activeCount = 0;
+          let producedCount = 0;
+
+          for (const { task, g, activeBorder } of renderedTasks) {
+            const elapsed = logicalT - task.start;
+            if (elapsed < 0) {
+              g.setAttribute('opacity', '0');
+              activeBorder.setAttribute('opacity', '0');
+            } else {
+              const alpha = Math.min(1, elapsed / (task.duration * 0.65));
+              g.setAttribute('opacity', alpha.toFixed(3));
+              const running = logicalT >= task.start && logicalT < task.start + task.duration && logicalT < MAX_T;
+              activeBorder.setAttribute('opacity', running ? '1' : '0');
+            }
+
+            if (task.stage === 0) {
+              if (task.kind === 'F' && logicalT >= task.start + task.duration * 0.45) {
+                activeCount += 1;
+                producedCount += 1;
+              } else if (task.kind === 'B' && logicalT >= task.start + task.duration * 0.85) {
+                activeCount -= 1;
+              }
+            }
+          }
+
+          activeCount = Math.max(0, Math.min(memCapacity, activeCount));
+          // Stage 0 历史最高峰值槽数：1F1B 在第 4 个 F 前已释放 B0 故最高为 3；TeraPipe 连续 8 个 F 最高为 8
+          const highWater = labelType === 'batch'
+            ? Math.min(3, producedCount)
+            : Math.min(8, producedCount);
+          const peakReached = highWater >= memCapacity;
+
+          memSlots.forEach((rect, idx) => {
+            if (idx < activeCount) {
+              rect.setAttribute('fill', TOKENS.colors.activation);
+              rect.setAttribute('opacity', '1');
+            } else if (idx < highWater) {
+              // 已释放但曾占用的峰值水位保留淡紫色印记，终态依然直观可见峰值宽度差异
+              rect.setAttribute('fill', '#DDD4F6');
+              rect.setAttribute('opacity', '1');
+            } else {
+              rect.setAttribute('opacity', '0');
+            }
+          });
+          peakText.setAttribute('opacity', peakReached ? '1' : '0.28');
+        }
+
+        return { update };
+      }
+
+      const svg = document.getElementById('scene');
+      svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+      el('rect', { x: 0, y: 0, width: WIDTH, height: HEIGHT, fill: '#FFFFFF' }, svg);
+
+      drawTopLegend(svg);
+
+      const row1F1B = createComparisonRow(svg, {
+        yTop: 82,
+        headingLeft: '(a) 1F1B 调度',
+        headingEmphasis: 'Fig. 2 · 单块粒度粗',
+        tasks: build1F1BTasks(),
+        subSlots: 12,
+        totalUnits: 12,
+        labelType: 'batch',
+        memCapacity: 3,
+        memBlockW: 102, // 3 * 102 + 2 * 6 = 318px 代表 1.0 A
+        memPeakLabel: '峰值显存 = 1.0 A',
+        memNote: '首次反向前攒满 p=3 个完整微批'
+      });
+
+      const rowTeraPipe = createComparisonRow(svg, {
+        yTop: 388,
+        headingLeft: '(b) TeraPipe 序列切分',
+        headingEmphasis: 'Fig. 3 · 全前向积压',
+        tasks: buildTeraPipeTasks(),
+        subSlots: 24,
+        totalUnits: 12,
+        labelType: 'slice',
+        memCapacity: 8,
+        memBlockW: 49, // 单块宽度约为 1F1B 一半(A/6)，但 8 块总长 434px (>318px) 直观体现 4/3 A！
+        memPeakLabel: '峰值显存 = 4/3 A',
+        memNote: '单块减半，却积压全部 8 个切片'
+      });
+
+      // 时间轴映射：前 8.2s 平滑推进 t=0..12，最后 1.4s 静止定格在完整对比画面
+      await initAnimation({
+        width: WIDTH,
+        height: HEIGHT,
+        durationSeconds: DURATION,
+        fps: 30,
+        renderAt(seconds) {
+          const progress = Math.min(1, Math.max(0, seconds / 8.2));
+          const logicalT = progress * MAX_T;
+          row1F1B.update(logicalT);
+          rowTeraPipe.update(logicalT);
+        }
+      });
+    </script>
+  </body>
+</html>

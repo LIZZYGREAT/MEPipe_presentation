@@ -1,15 +1,15 @@
 # 公共模板与基础设施
 
-本页为 C 的开发交付清单。详细设计和代码接口以 `plan.md` 第五、六、七、九节为准。本骨架不包含以下待实现文件。
+本页记录公共模板的实现、调用方式和验收状态。整体设计见 `plan.md` 第五、六、七、九节，接口以源码为准。
 
 ## 一、模块划分
 
-| 待实现文件 | 职责 |
+| 文件 | 职责 |
 |---|---|
-| `src/build.mjs` | 统一构建入口，解析 section/static 参数，准备媒体，生成 PPTX |
+| `src/build.mjs` | 统一构建入口，处理 `--section`、`--static`、`--skip-render`，准备媒体并生成 PPTX |
 | `src/sections.mjs` | 固定 background → svpp → weight-gradient → evaluation 注册顺序 |
 | `src/theme/tokens.mjs` | 唯一字体、字号、色值、尺寸、间距定义 |
-| `src/theme/masters.mjs` | 封面、常规、图形、图文、实验布局 |
+| `src/theme/masters.mjs` | 封面、章节过渡、常规、图形、图文、实验布局 |
 | `src/theme/components.mjs` | 统一标题、页脚、图例、任务块、视频嵌入等 |
 | `src/shared/example.mjs` | p=4,n=4,s=2,v=1 等示例配置及符号 |
 | `src/shared/pipeline.mjs` | 流水线任务事件契约、共享绘图逻辑 |
@@ -24,20 +24,31 @@
 
 ## 二、模板约定
 
-- 16:9 画布；主题、页边距、字体、页码、来源、图形语义统一。具体配色及尺寸见 `plan.md` 第六节；字号优先保证投影可读性。
+- 16:9 全白画布，采用极简刊物风。用留白、对齐和字号区分层级，统一页边距、页码、来源标注和图形语义。使用 `src/theme/tokens.mjs` 中的字体、间距和配色。
+- 禁止同一句或同一段混排黑体和宋体。常规标题、正文、表格及动画使用黑体 `Noto Sans SC`，封面主标题、章节过渡大标题和核心设问等少量独立文本块可整块使用宋体 `Noto Serif SC`。WSL 字体见 `docs/environment.md`。
 - 单一 PPTX 实例、统一 `ctx.addSlide` 创建页面；模块不各自生成演示文稿。`ctx.theme`、`ctx.components`、`ctx.asset`、`ctx.media` 等接口由 C 提供。
 - 动画共享视觉 tokens，确定性 `renderAt(seconds)` 和 ready 信号；导出 H.264/yuv420p/30 FPS MP4、封面和代表状态图。视频必须内嵌，不能依赖本地绝对路径或网络播放。
 - 统一 Stage、Slice、Chunk、F/B/W 图形及编号；D/E 共用示例，跨模块数据修改经独立 PR。
-- `npm run check/preview/render/build` 支持 `--section <id>`，build 支持 `--static`。入口由 C 实现，命令与输出必须记录。
+- `check`、`preview`、`render` 和 `build` 都支持 `--section <id>`。`build -- --static` 用代表状态图替换视频，`build -- --skip-render` 复用已有媒体。完整命令见 `README.md`。
+
+### 章节过渡页
+
+D/E/F 在各自板块入口创建 `divider` 布局，再调用公共 `sectionDivider()`。过渡页自带章节排版，构建器跳过常规页标题和页脚。下面以 D 的 SVPP 板块为例，E/F 分别使用编号 `03` 和 `04` 及各自板块的 ID 和标题。
+
+```js
+const slide = ctx.addSlide({ id: 'svpp-divider', layout: 'divider', seconds: 2 });
+ctx.components.sectionDivider(slide, { number: '02', title: 'SVPP 切片级调度' });
+```
 
 ## 三、template-v1 验收
 
-- [ ] 锁定 Node 与 npm 依赖，提交 lockfile，记录实测环境。
-- [ ] 背景板块、封面及可复用母版正常生成；图形、公式、中文与来源可读。
-- [ ] 公共任务块与流水线示例可复用，其他模块可不改公共入口独立开发。
-- [ ] 最小动画可预览、逐帧渲染、编码并嵌入 PPTX；静态备用图正常。
-- [ ] 单板块和全量构建、静态构建、检查脚本真实可用。
-- [ ] 实际 Windows PowerPoint 播放无缺失媒体，记录播放触发方式及必要人工处理步骤。
-- [ ] A/F 在干净克隆或另一环境复核，C 更新 README 和本页的使用说明。
+- [x] 锁定 Node 与 npm 依赖，提交 lockfile，记录实测环境。
+- [x] 背景板块、封面及可复用母版正常生成，六页版式已在 PowerPoint 核验。
+- [x] 公共任务块、流水线示例和章节过渡页可复用，D/E/F 可在各自模块开发。
+- [x] 样例动画可预览、逐帧渲染、编码并嵌入 PPTX，静态构建保留代表状态图。
+- [x] 单板块、全量、静态构建和检查入口可用。
+- [x] C 已在 Windows PowerPoint 桌面版验证视频、字体和离线移动播放，操作见 `docs/environment.md`。
+- [x] C 已更新 README 和本页的使用说明。
+- [ ] A/F 在干净克隆或另一环境独立复核。
 
 验收通过后才合并并创建 `template-v1`；此后 D/E/F 正式开始代码实现。

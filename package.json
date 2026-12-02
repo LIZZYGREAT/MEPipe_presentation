@@ -12,5 +12,11 @@
     "preview": "node scripts/preview.mjs",
     "render": "node src/animation/render.mjs",
     "build": "node src/build.mjs"
+  },
+  "dependencies": {
+    "pptxgenjs": "4.0.1"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
   }
 }
