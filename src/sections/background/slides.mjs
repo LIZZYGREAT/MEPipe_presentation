@@ -1,8 +1,8 @@
 import { toPptHex } from '../../theme/tokens.mjs';
 
 /**
- * 问题背景与已有方法（成员 C，汇报者 B，6 页极简大字版，总预算 80s）
- * 页面序列：P1 封面 -> P2 目录 -> P3 章节过渡(01) -> P4 硬件瓶颈 -> P5 流水线与激活值 -> P6 已有调度动画与设问
+ * 问题背景与已有方法（成员 C，汇报者 B，7 页极简大字版，总预算 80s）
+ * 页面序列：封面、目录、章节过渡、硬件瓶颈、并行策略、激活值时间线、已有调度动画与设问。
  * 字体规范：严禁同段/同句黑宋混排；常规内容全用无衬线黑体，仅在封面主标题、章节过渡大标题与核心设问整块克制使用宋体。
  */
 export async function addBackgroundSlides(ctx) {
@@ -360,7 +360,7 @@ export async function addBackgroundSlides(ctx) {
   );
 
   // =========================================================================
-  // P5：并行策略与激活值驻留——为什么选 PP，显存卡在哪？（19s，全页纯黑体）
+  // P5：并行策略与激活值驻留（11s）
   // =========================================================================
   const s5 = ctx.addSlide({
     id: 'background-pp-memory',
@@ -372,7 +372,7 @@ export async function addBackgroundSlides(ctx) {
       sans('激活值必须驻留', { color: theme.colors.activation, bold: true })
     ],
     source: 'Table 2 · §2.1–2.2',
-    seconds: 19
+    seconds: 11
   });
 
   // 左栏：极简大字并行策略表（Table 2 核心提炼，全纯黑体）
@@ -446,8 +446,150 @@ export async function addBackgroundSlides(ctx) {
     }
   );
 
+  addPipelineLifecycle(ctx, s5);
+
+  s5.addNotes(
+    '【0:28–0:39 为什么选 PP】看左侧 Table 2：TP 和 CP 每层都要跨卡同步，PP 只在阶段边界交换数据。沿着右图看，前向逐级推进，反向再从最后一个阶段逐级传回。'
+  );
+
+  // =========================================================================
+  // P6：在原表格区域展开激活值时间线（8s）
+  // =========================================================================
+  const s6 = ctx.addSlide({
+    id: 'background-activation-timeline',
+    layout: 'split',
+    title: 'Stage 0 最早产生激活值，最晚释放',
+    source: '§2.1–2.2（单样本示意）',
+    seconds: 8
+  });
+  addActivationTimeline(ctx, s6);
+  addPipelineLifecycle(ctx, s6);
+  s6.addNotes(
+    '【0:39–0:47 激活值驻留】紫线从本阶段前向产生激活值开始，直到本阶段反向用完才结束。Stage 0 最早做前向，最后做反向。横轴只表示执行顺序，下一页看多个微批的调度怎样影响累积驻留。'
+  );
+
+  // =========================================================================
+  // P7：已有调度的死结与破局设问（33s，内嵌纯黑体动画 + 底部整句纯宋体设问）
+  // =========================================================================
+  const s7 = ctx.addSlide({
+    id: 'background-schedules',
+    layout: 'diagram',
+    titleRuns: [
+      sans('微批交错', { color: theme.colors.inkDark, bold: true }),
+      sans('粒度太粗', { color: theme.colors.highlight, bold: true }),
+      sans('，序列切分又', { color: theme.colors.inkDark, bold: true }),
+      sans('积压全部样本', { color: theme.colors.highlight, bold: true })
+    ],
+    source: 'Fig. 2–3 · §2.1 & §3',
+    seconds: 33
+  });
+
+  const media = ctx.media('bg-existing-schedules');
+  components.video(s7, media, {
+    x: 0.78,
+    y: 1.18,
+    w: 11.77,
+    h: 5.0,
+    border: false
+  });
+
+  // 底部独立成行的核心设问：整句统一使用宋体（不加黑体前缀）
+  s7.addText('能否在细粒度 Slice 上交错前反向，让首次反向更早启动？', {
+    x: 0.78,
+    y: 6.32,
+    w: 11.77,
+    h: 0.52,
+    align: 'center',
+    valign: 'middle',
+    fontFace: fontSerif,
+    fontSize: 26,
+    bold: true,
+    color: toPptHex(theme.colors.accent),
+    isTextBox: true,
+    margin: 0
+  });
+
+  s7.addNotes(
+    '【0:47–1:20 已有调度不足与交接（点击播放动画）】为减少气泡，1F1B 交错前反向，但单块微批太大，Stage 0 在首次反向前仍要攒满 p 个完整微批（1.0A）；TeraPipe 把样本切成细粒度 Slice 0 和 1，单块减半，但它先完成全部前向才反向，反而积压了全部 8 个切片（4/3 A）。那么，能否在细粒度 Slice 上交错前反向，让首次反向更早启动？下面请队友介绍核心算法 SVPP。'
+  );
+}
+
+function addActivationTimeline(ctx, slide) {
+  const { pptx, theme } = ctx;
+  const textStyle = {
+    fontFace: theme.fonts.sans,
+    color: toPptHex(theme.colors.inkDark),
+    isTextBox: true,
+    margin: 0
+  };
+  const muted = toPptHex(theme.colors.inkMuted);
+  const activation = toPptHex(theme.colors.activation);
+  const guide = toPptHex(theme.colors.borderSubtle);
+  const firstEventX = 1.99;
+  const eventStep = 0.49;
+  const axisY = 2.65;
+  const lastRowY = 4.9;
+  const marker = 0.15;
+  const events = ['F0', 'F1', 'F2', 'F3', 'B3', 'B2', 'B1', 'B0'];
+
+  slide.addText('各 Stage 的激活值驻留时间', {
+    ...textStyle, x: 0.78, y: 1.48, w: 5.15, h: 0.42, fontSize: 22, bold: true
+  });
+  slide.addText('时间', {
+    ...textStyle, x: 5.37, y: 2.02, w: 0.54, h: 0.28, fontSize: 14.5, color: muted, align: 'right'
+  });
+  slide.addShape(pptx.ShapeType.line, {
+    x: 1.81, y: axisY, w: 4.1, h: 0,
+    line: { color: muted, width: 1.15, endArrowType: 'triangle' }
+  });
+
+  events.forEach((event, index) => {
+    const x = firstEventX + index * eventStep;
+    slide.addText(event, {
+      ...textStyle, x: x - 0.21, y: 2.29, w: 0.42, h: 0.28,
+      fontSize: 14.5, align: 'center', bold: true
+    });
+    slide.addShape(pptx.ShapeType.line, {
+      x, y: axisY + 0.04, w: 0, h: lastRowY + 0.19 - axisY,
+      line: { color: guide, width: 0.8, dashType: 'dash' }
+    });
+  });
+
+  for (let stage = 0; stage < 4; stage++) {
+    const y = lastRowY - (3 - stage) * 0.59;
+    const start = firstEventX + stage * eventStep;
+    const end = firstEventX + (events.length - 1 - stage) * eventStep;
+    slide.addText(`Stage ${stage}`, {
+      ...textStyle, x: 0.78, y: y - 0.16, w: 0.99, h: 0.32,
+      fontSize: 16, valign: 'middle', bold: stage === 0
+    });
+    slide.addShape(pptx.ShapeType.line, {
+      x: start, y, w: end - start, h: 0,
+      line: { color: activation, width: stage === 0 ? 5 : 3 }
+    });
+    for (const [x, fill] of [[start, activation], [end, 'FFFFFF']]) {
+      slide.addShape(pptx.ShapeType.ellipse, {
+        x: x - marker / 2, y: y - marker / 2, w: marker, h: marker,
+        fill: { color: fill }, line: { color: activation, width: 1.25 }
+      });
+    }
+  }
+
+  slide.addText('实心点：前向产生　空心点：反向用完后释放', {
+    ...textStyle, x: 0.78, y: 5.56, w: 5.15, h: 0.34, fontSize: 16, color: muted
+  });
+  slide.addText('紫线表示激活值保留在显存中', {
+    ...textStyle, x: 0.78, y: 6.02, w: 5.15, h: 0.38, fontSize: 19.5, bold: true
+  });
+}
+
+function addPipelineLifecycle(ctx, slide) {
+  const { pptx, components, theme } = ctx;
+  const { sans } = components;
+  const fontSans = theme.fonts.sans;
+
   // 右栏：Stage 0..3 前向/反向回路与激活值驻留生命周期图（全纯黑体）
-  s5.addText('单样本在流水线中的激活值生命周期', {
+  slide.addText('单样本在流水线中的激活值生命周期', {
     x: 6.42,
     y: 1.48,
     w: 6.1,
@@ -467,7 +609,7 @@ export async function addBackgroundSlides(ctx) {
   for (let i = 0; i < 4; i++) {
     const sx = stStartX + i * (stW + stGap);
 
-    s5.addText(`Stage ${i}`, {
+    slide.addText(`Stage ${i}`, {
       x: sx,
       y: 2.08,
       w: stW,
@@ -481,7 +623,7 @@ export async function addBackgroundSlides(ctx) {
       margin: 0
     });
 
-    s5.addShape(pptx.ShapeType.rect, {
+    slide.addShape(pptx.ShapeType.rect, {
       x: sx,
       y: 2.52,
       w: stW,
@@ -489,7 +631,7 @@ export async function addBackgroundSlides(ctx) {
       fill: { color: toPptHex(theme.colors.forward) },
       line: { color: toPptHex(theme.colors.gridLine), width: 1 }
     });
-    s5.addText('前向 F', {
+    slide.addText('前向 F', {
       x: sx,
       y: 2.52,
       w: stW,
@@ -504,7 +646,7 @@ export async function addBackgroundSlides(ctx) {
       margin: 0
     });
 
-    s5.addShape(pptx.ShapeType.line, {
+    slide.addShape(pptx.ShapeType.line, {
       x: sx + stW / 2,
       y: 3.16,
       w: 0,
@@ -513,7 +655,7 @@ export async function addBackgroundSlides(ctx) {
     });
 
     const isStage0 = i === 0;
-    s5.addShape(pptx.ShapeType.roundRect, {
+    slide.addShape(pptx.ShapeType.roundRect, {
       x: sx + 0.06,
       y: 3.54,
       w: stW - 0.12,
@@ -522,7 +664,7 @@ export async function addBackgroundSlides(ctx) {
       line: { color: toPptHex(theme.colors.activation), width: 1.1 },
       rectRadius: 0.08
     });
-    s5.addText(isStage0 ? '驻留最久' : '驻留激活', {
+    slide.addText(isStage0 ? '驻留最久' : '驻留激活', {
       x: sx + 0.06,
       y: 3.54,
       w: stW - 0.12,
@@ -537,7 +679,7 @@ export async function addBackgroundSlides(ctx) {
       margin: 0
     });
 
-    s5.addShape(pptx.ShapeType.rect, {
+    slide.addShape(pptx.ShapeType.rect, {
       x: sx,
       y: 4.5,
       w: stW,
@@ -545,7 +687,7 @@ export async function addBackgroundSlides(ctx) {
       fill: { color: toPptHex(theme.colors.backward) },
       line: { color: toPptHex(theme.colors.gridLine), width: 1 }
     });
-    s5.addText('反向 B', {
+    slide.addText('反向 B', {
       x: sx,
       y: 4.5,
       w: stW,
@@ -563,14 +705,14 @@ export async function addBackgroundSlides(ctx) {
     if (i < 3) {
       const ax = sx + stW + 0.04;
       const aw = stGap - 0.08;
-      s5.addShape(pptx.ShapeType.line, {
+      slide.addShape(pptx.ShapeType.line, {
         x: ax,
         y: 2.83,
         w: aw,
         h: 0,
         line: { color: toPptHex(theme.colors.gridLine), width: 1.6, endArrowType: 'triangle' }
       });
-      s5.addShape(pptx.ShapeType.line, {
+      slide.addShape(pptx.ShapeType.line, {
         x: ax,
         y: 4.81,
         w: aw,
@@ -581,21 +723,21 @@ export async function addBackgroundSlides(ctx) {
   }
 
   const loopX = stStartX + 3 * (stW + stGap) + stW + 0.14;
-  s5.addShape(pptx.ShapeType.line, {
+  slide.addShape(pptx.ShapeType.line, {
     x: loopX - 0.14,
     y: 2.83,
     w: 0.14,
     h: 0,
     line: { color: toPptHex(theme.colors.gridLine), width: 1.5 }
   });
-  s5.addShape(pptx.ShapeType.line, {
+  slide.addShape(pptx.ShapeType.line, {
     x: loopX,
     y: 2.83,
     w: 0,
     h: 1.98,
     line: { color: toPptHex(theme.colors.gridLine), width: 1.5 }
   });
-  s5.addShape(pptx.ShapeType.line, {
+  slide.addShape(pptx.ShapeType.line, {
     x: loopX - 0.14,
     y: 4.81,
     w: 0.14,
@@ -603,7 +745,7 @@ export async function addBackgroundSlides(ctx) {
     line: { color: toPptHex(theme.colors.gridLine), width: 1.5, beginArrowType: 'triangle' }
   });
 
-  s5.addText(
+  slide.addText(
     [
       sans('前向产生的激活值必须全程保留\n', { color: theme.colors.inkMuted, fontSize: 19.5 }),
       sans('直至反向传回才能释放', { color: theme.colors.activation, bold: true, fontSize: 21 }),
@@ -619,54 +761,5 @@ export async function addBackgroundSlides(ctx) {
       isTextBox: true,
       margin: 0
     }
-  );
-
-  s5.addNotes(
-    '【0:28–0:47 为什么选 PP 与显存痛点】看左侧 Table 2：TP 和 CP 每层都要跨卡同步中间结果，低带宽下不可行；只有流水线并行 PP 仅在阶段边界通信。但看右图：前向算出的激活值必须保留，直到反向传回才能释放，Stage 0 驻留最久、最容易爆显存。'
-  );
-
-  // =========================================================================
-  // P6：已有调度的死结与破局设问（33s，内嵌纯黑体动画 + 底部整句纯宋体设问）
-  // =========================================================================
-  const s6 = ctx.addSlide({
-    id: 'background-schedules',
-    layout: 'diagram',
-    titleRuns: [
-      sans('微批交错', { color: theme.colors.inkDark, bold: true }),
-      sans('粒度太粗', { color: theme.colors.highlight, bold: true }),
-      sans('，序列切分又', { color: theme.colors.inkDark, bold: true }),
-      sans('积压全部样本', { color: theme.colors.highlight, bold: true })
-    ],
-    source: 'Fig. 2–3 · §2.1 & §3',
-    seconds: 33
-  });
-
-  const media = ctx.media('bg-existing-schedules');
-  components.video(s6, media, {
-    x: 0.78,
-    y: 1.18,
-    w: 11.77,
-    h: 5.0,
-    border: false
-  });
-
-  // 底部独立成行的核心设问：整句统一使用宋体（不加黑体前缀）
-  s6.addText('能否在细粒度 Slice 上交错前反向，让首次反向更早启动？', {
-    x: 0.78,
-    y: 6.32,
-    w: 11.77,
-    h: 0.52,
-    align: 'center',
-    valign: 'middle',
-    fontFace: fontSerif,
-    fontSize: 26,
-    bold: true,
-    color: toPptHex(theme.colors.accent),
-    isTextBox: true,
-    margin: 0
-  });
-
-  s6.addNotes(
-    '【0:47–1:20 已有调度不足与交接（点击播放动画）】为减少气泡，1F1B 交错前反向，但单块微批太大，Stage 0 在首次反向前仍要攒满 p 个完整微批（1.0A）；TeraPipe 把样本切成细粒度 Slice 0 和 1，单块减半，但它先完成全部前向才反向，反而积压了全部 8 个切片（4/3 A）。那么，能否在细粒度 Slice 上交错前反向，让首次反向更早启动？下面请队友介绍核心算法 SVPP。'
   );
 }

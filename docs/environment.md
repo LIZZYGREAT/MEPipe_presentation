@@ -47,7 +47,7 @@ node --input-type=module -e "import { chromium } from 'playwright'; const b=awai
 
 ## 三、Windows PowerPoint 放映
 
-在放映机安装 `Noto Sans SC` 和 `Noto Serif SC`。打开带视频的 `dist/MEPipe.pptx` 或 `dist/background.pptx`，进入幻灯片放映，在当前模板第 6 页点击视频画面播放，再点击可暂停。切页可结束当前播放。断网并将 PPTX 单独复制到其他目录后，内嵌 MP4 仍可播放。重建前关闭 PowerPoint 中打开的目标 PPTX。
+在放映机安装 `Noto Sans SC` 和 `Noto Serif SC`。打开带视频的 `dist/MEPipe.pptx` 或 `dist/background.pptx`，进入幻灯片放映，在背景板块的「已有调度」页点击视频画面播放，再点击可暂停。切页可结束当前播放。断网并将 PPTX 单独复制到其他目录后，内嵌 MP4 仍可播放。重建前关闭 PowerPoint 中打开的目标 PPTX。
 
 ## 四、版本记录
 
@@ -59,5 +59,5 @@ node --input-type=module -e "import { chromium } from 'playwright'; const b=awai
 | Playwright / Chromium | 1.65.2 / Chromium 159.0.8154.6（v1255，已实测启动通过） |
 | FFmpeg / ffprobe | 8.0.1-3ubuntu2（已验证支持 `libx264`） |
 | 字体 | WSL：`Noto Sans CJK SC` / `Noto Serif CJK SC`。Windows：`Noto Sans SC` / `Noto Serif SC` |
-| PowerPoint 播放验证 | Microsoft PowerPoint 2021 桌面版（64 位，Office 版本 `16.0.14334.21048`）。C 已验证第 6 页点击播放和暂停、两种字体显示，以及断网后单独移动 PPTX 仍可播放 |
+| PowerPoint 播放验证 | Microsoft PowerPoint 2021 桌面版（64 位，Office 版本 `16.0.14334.21048`）。C 已验证「已有调度」页点击播放和暂停、两种字体显示，以及断网后单独移动 PPTX 仍可播放 |
 | 模板提交 SHA / tag | 待验收后填写 |
