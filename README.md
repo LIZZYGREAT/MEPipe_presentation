@@ -6,7 +6,7 @@ EuroSys 2025 · 操作系统课程汇报。六人协作，正式汇报约 6 分�
 
 ## 当前状态
 
-这是初始化骨架（尚未达到 `template-v1`）。已提供目录、论文、开发方案、环境配置及协作规范；未提供页面、模板、动画、构建脚本的实现。`package.json` 中的四个 npm scripts 是 C 必须实现的约定入口，目前运行会因目标文件不存在而失败。C 完成依赖安装后提交 `package-lock.json`，并将 `.nvmrc` 固定到实际验证的 Node 24 小版本。不要在模板验收前启动 D/E/F 的正式实现。
+公共模板、共享流水线组件、动画渲染与构建入口已实现。当前可生成 6 页、约 80 秒的背景板块，第 6 页带内嵌调度动画。SVPP、细粒度权重梯度和实验分析已预留模块入口，待 A/F 验收并建立 `template-v1` 后，由 D/E/F 分支开发。
 
 ## 一、文档导航
 
@@ -59,23 +59,11 @@ MEPipe-Presentation/
 └── .nvmrc
 ```
 
-各板块预留 `assets/` 和 `animations/`。C 创建公共构建入口 `src/build.mjs`、注册表 `src/sections.mjs` 与四个板块的入口 `index.mjs`；其他人只在各自模块增加页面、场景、素材与讲解说明。计划中的文件名及接口见主文档第五至七节。
+公共构建入口 `src/build.mjs` 通过 `src/sections.mjs` 按顺序加载四个板块的 `index.mjs`。各成员在自己的模块中添加页面、场景、素材和讲解说明。章节过渡页的复用方式见 `docs/template.md`。
 
 ## 四、环境与构建
 
-推荐 WSL Ubuntu 22.04 + Windows PowerPoint。使用 Node.js 24、npm、PptxGenJS、Playwright Chromium、FFmpeg、Noto Sans CJK SC。详细安装见 [环境说明](docs/environment.md)。
-
-C 首次安装：
-
-```bash
-nvm install
-nvm use
-npm install --save-exact pptxgenjs
-npm install --save-dev --save-exact playwright
-npx playwright install --with-deps chromium
-```
-
-模板合入后，其他成员从仓库克隆并运行：
+在 WSL Ubuntu 中构建，在 Windows PowerPoint 桌面版放映。Node 版本由 `.nvmrc` 固定，npm 依赖由 `package-lock.json` 锁定。FFmpeg、双端字体和放映环境见 [环境说明](docs/environment.md)。首次克隆后在 WSL 中运行以下命令。
 
 ```bash
 nvm install
@@ -84,18 +72,19 @@ npm ci
 npx playwright install --with-deps chromium
 ```
 
-以下命令在 C 完成模板后生效：
+在 WSL 中运行下列命令。`--section background` 可替换为要开发的板块 ID。
 
 ```bash
 npm run check
-npm run preview -- --section svpp
-npm run render -- --section svpp
-npm run build -- --section svpp
+npm run preview -- --section background
+npm run render -- --section background
+npm run build -- --section background
 npm run build
 npm run build -- --static
+npm run build -- --skip-render
 ```
 
-预期分别完成结构检查、动画预览、视频渲染、单模块 PPTX、完整 PPTX 及静态 PPTX；不提交生成物。正式放映使用 PowerPoint 验证内嵌视频，并导出 PDF 备份。
+`check` 检查页面和素材结构，`preview` 启动本地动画预览，`render` 生成 MP4、封面和静态图。单板块构建输出 `dist/background.pptx`，全量构建输出 `dist/MEPipe.pptx`，静态构建输出 `dist/MEPipe_static.pptx`。仅改页面且已有最新媒体时，可用 `--skip-render` 复用 `dist/media/` 中的媒体。重建前关闭 PowerPoint 中对应的文件。PPTX 和媒体等生成物保留在本地，正式汇报前用 PowerPoint 桌面版检查放映并导出 PDF 备份。
 
 ## 五、首次上传 GitHub
 
