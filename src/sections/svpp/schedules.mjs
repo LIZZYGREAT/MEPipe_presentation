@@ -320,3 +320,133 @@ export function sampleStageActivation(tasks, logicalTime, stage = 0) {
     produced
   };
 }
+
+export const SVPP_TERAPIPE_META = Object.freeze({
+  p: 4,
+  n: 4,
+  s: 2,
+  v: 1,
+  f: 8,
+  slots: 22,
+  firstBwdStage0: 14,
+  unitLabel: 'A/8',
+  peakUnits: 8,
+  peakFormula: '1.0 A (8A / 8)',
+  source: 'MEPipe, Fig. 3 TeraPipe 策略平移至同配置 (p=4, n=4, s=2)'
+});
+
+/**
+ * 构造同配置 (p=4, n=4, s=2, v=1) 下的 TeraPipe 序列切分基线调度：
+ * - 前向：st=0..3, m=0..3, sl=0..1, start = 2*m + sl + st
+ * - 反向：按微批倒序 m=3..0、切片倒序 sl=1..0 依次执行
+ *   firstBwd(st) = 8 + st + 2*(3 - st) = 14 - st
+ */
+export function buildTeraPipeBaselineSchedule() {
+  const tasks = [];
+
+  for (let st = 0; st < 4; st++) {
+    for (let m = 0; m < 4; m++) {
+      for (let sl = 0; sl < 2; sl++) {
+        const deps = [];
+        if (st > 0) deps.push(`m${m}-s${sl}-c${st - 1}-f`);
+        if (sl > 0) deps.push(`m${m}-s${sl - 1}-c${st}-f`);
+        tasks.push({
+          id: `m${m}-s${sl}-c${st}-f`,
+          kind: 'F',
+          stage: st,
+          microBatch: m,
+          slice: sl,
+          chunk: st,
+          start: 2 * m + sl + st,
+          duration: 1,
+          dependsOn: deps
+        });
+      }
+    }
+  }
+
+  for (let st = 3; st >= 0; st--) {
+    const firstBwd = 14 - st;
+    let k = 0;
+    for (let m = 3; m >= 0; m--) {
+      for (const sl of [1, 0]) {
+        const deps = [`m${m}-s${sl}-c${st}-f`];
+        if (st === 3 && sl === 1) deps.push(`m${m}-s1-c3-f`);
+        if (st < 3) deps.push(`m${m}-s${sl}-c${st + 1}-b`);
+        if (sl === 0) deps.push(`m${m}-s1-c${st}-b`);
+        tasks.push({
+          id: `m${m}-s${sl}-c${st}-b`,
+          kind: 'B',
+          stage: st,
+          microBatch: m,
+          slice: sl,
+          chunk: st,
+          start: firstBwd + k,
+          duration: 1,
+          dependsOn: [...new Set(deps)]
+        });
+        k += 1;
+      }
+    }
+  }
+
+  return Object.freeze({
+    meta: SVPP_TERAPIPE_META,
+    stages: 4,
+    slots: 22,
+    tasks: assertValid('terapipe-baseline', tasks, 4)
+  });
+}
+
+/**
+ * 构造单样本 m0 (s=2, p=4) 的因果注意力依赖演示调度（提取自 Fig. 4a 首样本）
+ */
+export function buildCausalDepsSchedule() {
+  const tasks = [];
+
+  for (let sl = 0; sl < 2; sl++) {
+    for (let st = 0; st < 4; st++) {
+      const deps = [];
+      if (st > 0) deps.push(`m0-s${sl}-c${st - 1}-f`);
+      if (sl > 0) deps.push(`m0-s${sl - 1}-c${st}-f`);
+      tasks.push({
+        id: `m0-s${sl}-c${st}-f`,
+        kind: 'F',
+        stage: st,
+        microBatch: 0,
+        slice: sl,
+        chunk: st,
+        start: sl + st,
+        duration: 1,
+        dependsOn: deps
+      });
+    }
+  }
+
+  const bStartStage3 = [7, 5]; // s0@7, s1@5
+  for (const sl of [1, 0]) {
+    for (let st = 3; st >= 0; st--) {
+      const deps = [`m0-s${sl}-c${st}-f`];
+      if (st === 3 && sl === 1) deps.push('m0-s1-c3-f');
+      if (st < 3) deps.push(`m0-s${sl}-c${st + 1}-b`);
+      if (sl === 0) deps.push(`m0-s1-c${st}-b`);
+      tasks.push({
+        id: `m0-s${sl}-c${st}-b`,
+        kind: 'B',
+        stage: st,
+        microBatch: 0,
+        slice: sl,
+        chunk: st,
+        start: bStartStage3[sl] + (3 - st),
+        duration: 1,
+        dependsOn: [...new Set(deps)]
+      });
+    }
+  }
+
+  return Object.freeze({
+    stages: 4,
+    slots: 11,
+    tasks: assertValid('causal-deps-m0', tasks, 4)
+  });
+}

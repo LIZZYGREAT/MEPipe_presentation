@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>SVPP 调度生成三步法与 Fig. 6 尾部反向重排</title>
+  </head>
+  <body>
+    <svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg>
+    <script type="module">
+      import { initAnimation } from '../../../animation/runtime.mjs';
+      import { TOKENS, getTaskColor, getContrastInk } from '../../../theme/tokens.mjs';
+      import { buildFig5And6Schedules } from '../schedules.mjs';
+
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const WIDTH = 1600;
+      const HEIGHT = 760;
+      const DURATION = 10.5;
+      const STAGES = 4;
+      const MAX_SLOTS = 25;
+
+      const { variantA, fig6Optimized } = buildFig5And6Schedules();
+      const fig6ById = new Map(fig6Optimized.tasks.map((t) => [t.id, t]));
+
+      function el(tag, attrs = {}, parent = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+        }
+        if (parent) parent.appendChild(node);
+        return node;
+      }
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function easeOutCubic(v) {
+        const x = clamp01(v);
+        return 1 - Math.pow(1 - x, 3);
+      }
+
+      function easeInOutQuad(v) {
+        const x = clamp01(v);
+        return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+      }
+
+      const svg = document.getElementById('scene');
+      svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+      el('rect', { x: 0, y: 0, width: WIDTH, height: HEIGHT, fill: TOKENS.colors.bg }, svg);
+
+      // ==================== 顶部图例与配置标识 ====================
+      function drawHeader() {
+        const g = el('g', {}, svg);
+        const y = 14;
+        const h = 24;
+        let cx = 46;
+
+        el('rect', { x: cx, y, width: 20, height: h, fill: TOKENS.colors.forwardRamp[0], stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        el('rect', { x: cx + 20, y, width: 20, height: h, fill: TOKENS.colors.forwardRamp[2], stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        el('text', { x: cx + 48, y: y + 18, 'font-size': 15.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = 'Forward (m0, m1)';
+        cx += 196;
+
+        el('rect', { x: cx, y, width: 20, height: h, fill: TOKENS.colors.backwardRamp[0], stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        el('rect', { x: cx + 20, y, width: 20, height: h, fill: TOKENS.colors.backwardRamp[2], stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        el('text', { x: cx + 48, y: y + 18, 'font-size': 15.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = 'Backward (m0, m1)';
+        cx += 206;
+
+        el('rect', { x: cx, y, width: 22, height: h, fill: '#FEF3C7', stroke: TOKENS.colors.backward, 'stroke-width': 1.6, 'stroke-dasharray': '4 2' }, g);
+        el('text', { x: cx + 30, y: y + 18, 'font-size': 15.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = '限流空位';
+        cx += 116;
+
+        el('rect', { x: cx, y, width: 22, height: h, fill: '#ECFDF5', stroke: TOKENS.colors.positive, 'stroke-width': 1.8 }, g);
+        el('text', { x: cx + 30, y: y + 18, 'font-size': 15.5, 'font-weight': 600, fill: TOKENS.colors.positive }, g).textContent = '重排前移';
+
+        el('rect', { x: 890, y: 8, width: 664, height: 36, rx: 6, fill: TOKENS.colors.accentSoft, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, g);
+        el('text', { x: 1222, y: 32, 'text-anchor': 'middle', 'font-size': 16, 'font-weight': 700, fill: TOKENS.colors.accent }, g).textContent =
+          '§4.3 调度生成与 Fig. 6 重排：p = 4, v = 2, s = 2, n = 2, f = 8  ·  单块 A / 16';
+      }
+      drawHeader();
+
+      // ==================== 三步构造进度条 ====================
+      const stepLabels = [
+        { num: 'Step 1', title: '排首样本 m0 并留单格限流空位' },
+        { num: 'Step 2', title: '按 f = 8 填入 m1 前向与反向 (→ Fig. 5a)' },
+        { num: 'Step 3', title: '按子节点依赖数重排尾部反向 (→ Fig. 6)' }
+      ];
+      const stepPills = stepLabels.map((s, idx) => {
+        const px = 46 + idx * 508;
+        const rect = el('rect', { x: px, y: 58, width: 492, height: 48, rx: 8, fill: TOKENS.colors.surfaceMuted, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+        const badge = el('rect', { x: px + 12, y: 69, width: 78, height: 26, rx: 5, fill: TOKENS.colors.inkMuted }, svg);
+        const bTxt = el('text', { x: px + 51, y: 87, 'text-anchor': 'middle', 'font-size': 14.5, 'font-weight': 700, fill: '#FFFFFF' }, svg);
+        bTxt.textContent = s.num;
+        const tTxt = el('text', { x: px + 102, y: 88, 'font-size': 16.5, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg);
+        tTxt.textContent = s.title;
+        return { rect, badge, tTxt };
+      });
+
+      // ==================== 4x25 主调度网格 ====================
+      const GRID_X = 128;
+      const GRID_Y = 136;
+      const SLOT_W = 54;
+      const STAGE_H = 68;
+      const GRID_W = MAX_SLOTS * SLOT_W; // 1350 -> ends at 1478
+      const GRID_H = STAGES * STAGE_H; // 272 -> ends at 408
+
+      for (let st = 0; st < STAGES; st++) {
+        const ry = GRID_Y + st * STAGE_H;
+        el('rect', { x: GRID_X, y: ry, width: GRID_W, height: STAGE_H, fill: st === 0 || st === 3 ? '#F8FAFC' : '#FFFFFF' }, svg);
+        el('text', { x: 46, y: ry + STAGE_H / 2 + 6, 'font-size': 17, 'font-weight': st === 0 || st === 3 ? 700 : 600, fill: TOKENS.colors.inkDark }, svg).textContent = `Stage ${st}`;
+      }
+      for (let c = 0; c <= MAX_SLOTS; c++) {
+        const gx = GRID_X + c * SLOT_W;
+        el('line', { x1: gx, y1: GRID_Y, x2: gx, y2: GRID_Y + GRID_H, stroke: TOKENS.colors.border, 'stroke-width': c === 0 || c === MAX_SLOTS ? 1.5 : 0.9 }, svg);
+        if (c < MAX_SLOTS) {
+          el('text', { x: gx + SLOT_W / 2, y: GRID_Y + GRID_H + 22, 'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 600, fill: TOKENS.colors.inkMuted }, svg).textContent = `t=${c}`;
+        }
+      }
+      for (let r = 0; r <= STAGES; r++) {
+        const gy = GRID_Y + r * STAGE_H;
+        el('line', { x1: GRID_X, y1: gy, x2: GRID_X + GRID_W, y2: gy, stroke: TOKENS.colors.gridLine, 'stroke-width': r === 0 || r === STAGES ? 1.5 : 1.0 }, svg);
+      }
+
+      // Step 1 限流空位高亮框（Stage 3: t=10, 14; Stage 0: t=13, 15, 17）
+      const throttleSlots = [
+        { st: 3, t: 10 },
+        { st: 3, t: 14 },
+        { st: 0, t: 13 },
+        { st: 0, t: 15 },
+        { st: 0, t: 17 }
+      ];
+      const throttleLayer = el('g', { opacity: 0 }, svg);
+      for (const s of throttleSlots) {
+        const sx = GRID_X + s.t * SLOT_W + 4;
+        const sy = GRID_Y + s.st * STAGE_H + 5;
+        el('rect', { x: sx, y: sy, width: SLOT_W - 8, height: STAGE_H - 10, rx: 5, fill: '#FEF3C7', stroke: TOKENS.colors.backward, 'stroke-width': 2, 'stroke-dasharray': '5 3' }, throttleLayer);
+        el('text', { x: sx + (SLOT_W - 8) / 2, y: sy + (STAGE_H - 10) / 2 + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: TOKENS.colors.highlight }, throttleLayer).textContent = '空位';
+      }
+
+      // Step 2 Fig. 5a Stage 3 尾部残留气泡高亮 (t=18, 19 及末尾 22..24)
+      const tailBubbleLayer = el('g', { opacity: 0 }, svg);
+      [18, 19].forEach((t) => {
+        const sx = GRID_X + t * SLOT_W + 4;
+        const sy = GRID_Y + 3 * STAGE_H + 5;
+        el('rect', { x: sx, y: sy, width: SLOT_W - 8, height: STAGE_H - 10, rx: 5, fill: '#FEE2E2', stroke: TOKENS.colors.highlight, 'stroke-width': 2.2, 'stroke-dasharray': '5 3' }, tailBubbleLayer);
+        el('text', { x: sx + (SLOT_W - 8) / 2, y: sy + (STAGE_H - 10) / 2 + 5, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: TOKENS.colors.highlight }, tailBubbleLayer).textContent = '气泡';
+      });
+
+      // t=22..24 缩减阴影区域
+      const savedRegion = el('g', { opacity: 0 }, svg);
+      el('rect', { x: GRID_X + 22 * SLOT_W, y: GRID_Y, width: 3 * SLOT_W, height: GRID_H, fill: '#ECFDF5', opacity: 0.85 }, savedRegion);
+      el('line', { x1: GRID_X + 22 * SLOT_W, y1: GRID_Y - 12, x2: GRID_X + 22 * SLOT_W, y2: GRID_Y + GRID_H + 8, stroke: TOKENS.colors.positive, 'stroke-width': 3, 'stroke-dasharray': '6 3' }, savedRegion);
+      el('rect', { x: GRID_X + 22 * SLOT_W + 10, y: GRID_Y + GRID_H / 2 - 26, width: 142, height: 52, rx: 6, fill: TOKENS.colors.positive }, savedRegion);
+      el('text', { x: GRID_X + 22 * SLOT_W + 81, y: GRID_Y + GRID_H / 2 - 3, 'text-anchor': 'middle', 'font-size': 15.5, 'font-weight': 700, fill: '#FFFFFF' }, savedRegion).textContent = '省去 3 步';
+      el('text', { x: GRID_X + 22 * SLOT_W + 81, y: GRID_Y + GRID_H / 2 + 17, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 600, fill: '#FFFFFF' }, savedRegion).textContent = '25 → 22 步';
+
+      // 任务块节点（支持从 variantA 位置平滑插值到 fig6Optimized 位置）
+      const taskLayer = el('g', {}, svg);
+      const taskNodes = variantA.tasks.map((tA) => {
+        const tB = fig6ById.get(tA.id);
+        const mbColorIdx = tA.microBatch === 0 ? 0 : 2;
+        const fill = getTaskColor(tA.kind, mbColorIdx, { useRamp: true });
+        const ink = getContrastInk(fill);
+
+        const g = el('g', { opacity: 0 }, taskLayer);
+        const bw = SLOT_W - 4;
+        const bh = STAGE_H - 10;
+        const rect = el('rect', { x: 0, y: 0, width: bw, height: bh, rx: 4, fill, stroke: TOKENS.colors.gridLine, 'stroke-width': 1.2 }, g);
+        const l1 = el('text', { x: bw / 2, y: bh / 2 - 2, 'text-anchor': 'middle', 'font-size': 13.5, 'font-weight': 700, fill: ink }, g);
+        l1.textContent = `${tA.kind}${tA.slice}`;
+        const l2 = el('text', { x: bw / 2, y: bh / 2 + 15, 'text-anchor': 'middle', 'font-size': 11.5, 'font-weight': 600, fill: ink }, g);
+        l2.textContent = `c${tA.chunk}`;
+
+        // 分类归属阶段
+        let group = 'm1-bwd';
+        if (tA.microBatch === 0) {
+          group = 'm0';
+        } else if (tA.kind === 'F') {
+          group = 'm1-fwd';
+        }
+
+        const moved = tA.start !== tB.start;
+        return { g, rect, tA, tB, group, moved };
+      });
+
+      // ==================== 底部左右双卡片 ====================
+      el('rect', { x: 46, y: 454, width: 720, height: 280, rx: 10, fill: TOKENS.colors.surfaceMuted, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      const leftTitle = el('text', { x: 74, y: 492, 'font-size': 19.5, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg);
+      const leftL1 = el('text', { x: 74, y: 534, 'font-size': 17, 'font-weight': 600, fill: TOKENS.colors.ink }, svg);
+      const leftL2 = el('text', { x: 74, y: 570, 'font-size': 17, 'font-weight': 600, fill: TOKENS.colors.ink }, svg);
+      const leftL3 = el('text', { x: 74, y: 606, 'font-size': 17, 'font-weight': 600, fill: TOKENS.colors.ink }, svg);
+      const leftNoteBox = el('rect', { x: 74, y: 640, width: 664, height: 70, rx: 8, fill: '#FFFFFF', stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      const leftNote = el('text', { x: 94, y: 682, 'font-size': 16.5, 'font-weight': 700, fill: TOKENS.colors.accent }, svg);
+
+      el('rect', { x: 794, y: 454, width: 760, height: 280, rx: 10, fill: TOKENS.colors.surfaceMuted, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      const rightBadge = el('rect', { x: 822, y: 476, width: 150, height: 32, rx: 6, fill: TOKENS.colors.accent }, svg);
+      const rightBadgeTxt = el('text', { x: 897, y: 498, 'text-anchor': 'middle', 'font-size': 15.5, 'font-weight': 700, fill: '#FFFFFF' }, svg);
+      const rightTitle = el('text', { x: 988, y: 499, 'font-size': 20.5, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg);
+      const rightL1 = el('text', { x: 822, y: 548, 'font-size': 18, 'font-weight': 500, fill: TOKENS.colors.ink }, svg);
+      const rightL2 = el('text', { x: 822, y: 586, 'font-size': 18, 'font-weight': 500, fill: TOKENS.colors.ink }, svg);
+      const rightL3 = el('text', { x: 822, y: 624, 'font-size': 18, 'font-weight': 500, fill: TOKENS.colors.ink }, svg);
+      const rightMetricBox = el('rect', { x: 822, y: 652, width: 704, height: 60, rx: 8, fill: '#FFFFFF', stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      const rightMetricTxt = el('text', { x: 1174, y: 689, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 700, fill: TOKENS.colors.positive }, svg);
+
+      function renderAt(sec) {
+        // 阶段进度计算
+        // Phase 1: 0.0 - 3.2s (m0 落位 + 限流空位)
+        // Phase 2: 3.2 - 6.4s (m1 F 按 f=8 填入 + m1 B 落位 -> Fig. 5a 25步)
+        // Phase 3: 6.4 - 9.6s (Fig. 5a -> Fig. 6 尾部反向重排, 25 -> 22步)
+        // Hold: 9.6 - 10.5s
+        const pM0 = easeOutCubic(clamp01(sec / 2.2));
+        const pM1F = sec < 3.2 ? 0 : easeOutCubic(clamp01((sec - 3.2) / 1.6));
+        const pM1B = sec < 4.7 ? 0 : easeOutCubic(clamp01((sec - 4.7) / 1.3));
+        const pReorder = sec < 6.6 ? 0 : easeInOutQuad(clamp01((sec - 6.6) / 2.4));
+
+        // 空位与尾部气泡提示
+        const throttleOp = sec < 3.2 ? easeOutCubic(clamp01((sec - 1.5) / 0.8)) : Math.max(0, 1 - clamp01((sec - 4.8) / 0.8));
+        throttleLayer.setAttribute('opacity', throttleOp.toFixed(3));
+
+        const tailBubbleOp = sec >= 5.5 && sec < 7.6 ? (sec < 6.6 ? easeOutCubic(clamp01((sec - 5.5) / 0.6)) : 1 - clamp01((sec - 6.6) / 0.8)) : 0;
+        tailBubbleLayer.setAttribute('opacity', tailBubbleOp.toFixed(3));
+
+        const savedOp = pReorder > 0.35 ? easeOutCubic(clamp01((pReorder - 0.35) / 0.65)) : 0;
+        savedRegion.setAttribute('opacity', savedOp.toFixed(3));
+
+        // 任务块位置与显隐
+        for (const n of taskNodes) {
+          let vis = 0;
+          if (n.group === 'm0') {
+            vis = clamp01(pM0 * 1.4 - (n.tA.start / 20) * 0.4);
+          } else if (n.group === 'm1-fwd') {
+            vis = clamp01(pM1F * 1.4 - (n.tA.start / 15) * 0.4);
+          } else {
+            vis = clamp01(pM1B * 1.4 - ((n.tA.start - 13) / 12) * 0.4);
+          }
+          n.g.setAttribute('opacity', easeOutCubic(vis).toFixed(3));
+
+          const curStart = n.tA.start + (n.tB.start - n.tA.start) * pReorder;
+          const tx = GRID_X + curStart * SLOT_W + 2;
+          const ty = GRID_Y + n.tA.stage * STAGE_H + 5;
+          n.g.setAttribute('transform', `translate(${tx.toFixed(2)}, ${ty.toFixed(2)})`);
+
+          if (n.moved && pReorder > 0.05) {
+            n.rect.setAttribute('stroke', TOKENS.colors.positive);
+            n.rect.setAttribute('stroke-width', '2.4');
+          } else {
+            n.rect.setAttribute('stroke', TOKENS.colors.gridLine);
+            n.rect.setAttribute('stroke-width', '1.2');
+          }
+        }
+
+        // 顶部步骤条高亮
+        const activeStep = sec < 3.2 ? 0 : sec < 6.4 ? 1 : 2;
+        stepPills.forEach((sp, i) => {
+          const act = i === activeStep;
+          const done = i < activeStep;
+          sp.rect.setAttribute('fill', act ? '#FFFFFF' : TOKENS.colors.surfaceMuted);
+          sp.rect.setAttribute('stroke', act ? TOKENS.colors.accent : done ? TOKENS.colors.positive : TOKENS.colors.border);
+          sp.rect.setAttribute('stroke-width', act ? '2.4' : '1.2');
+          sp.badge.setAttribute('fill', act ? TOKENS.colors.accent : done ? TOKENS.colors.positive : TOKENS.colors.inkMuted);
+        });
+
+        // 底部双卡片文案
+        if (activeStep === 0) {
+          leftTitle.textContent = 'Step 1：首样本 m0 排布与限流空位';
+          leftL1.textContent = '• 先落位 m0 的两轮前向 (r0, r1) 与两轮反向 (r1, r0)';
+          leftL2.textContent = '• 在相邻切片反向间预留单格空位（如 Stage 3 的 t=10, 14）';
+          leftL3.textContent = '• 传播至 Stage 0 形成 t=13, 15, 17 显存限流槽';
+          leftNote.textContent = '作用：为后续微批的前向预留稳态插入窗口，避免激活无序堆积';
+
+          rightBadge.setAttribute('fill', TOKENS.colors.forward);
+          rightBadgeTxt.textContent = 'Step 1 · 构架';
+          rightTitle.textContent = '确立首样本骨架与显存限流锚点';
+          rightL1.textContent = '1. 给定 (p=4, v=2, s=2, n=2, f=8)，先固定 m0 的完整前反向路径。';
+          rightL2.textContent = '2. 末级 Stage 3 相邻切片反向之间刻意留出 1 格气泡。';
+          rightL3.textContent = '3. 这些单格空位回传至 Stage 0 后成为可控的“退一进一”槽位。';
+          rightMetricTxt.setAttribute('fill', TOKENS.colors.accent);
+          rightMetricTxt.textContent = '当前进度：m0 骨架落位，已预留单格显存限流槽';
+        } else if (activeStep === 1) {
+          leftTitle.textContent = 'Step 2：按预算 f 填入后续微批 m1';
+          leftL1.textContent = '• 先将 f - v·s = 4 个前向填入 m0 前向间隙 (t=2, 3) 与首反向前 (t=7, 9)';
+          leftL2.textContent = '• Stage 0 峰值激活定格在 f = 8 格 = 1/2 A (8 × A/16)';
+          leftL3.textContent = '• 随后接上 m1 反向并移除末次前向后的多余间隔，得到 Fig. 5(a)';
+          leftNote.textContent = '注：若 f < 8，超出部分顺延填入首反向后的单格空位（即 Fig. 5b/5c）';
+
+          rightBadge.setAttribute('fill', TOKENS.colors.activation);
+          rightBadgeTxt.textContent = 'Step 2 · Fig. 5a';
+          rightTitle.textContent = '形成 Fig. 5(a)，但 Stage 3 尾部仍有气泡';
+          rightL1.textContent = '1. m1 的 4 个 Stage 0 前向全部落在首反向 B(m0) 之前，吞吐优先。';
+          rightL2.textContent = '2. 观察 Stage 3 尾部：t=18, 19 出现闲置气泡，总长拖至 25 步。';
+          rightL3.textContent = '3. 原因：按微批顺序排反向，未优先释放下游依赖最多的任务。';
+          rightMetricTxt.setAttribute('fill', TOKENS.colors.highlight);
+          rightMetricTxt.textContent = '当前状态：Fig. 5(a) 完成 · 峰值 1/2 A · 总长 25 步（尾部有气泡）';
+        } else {
+          leftTitle.textContent = '§4.3 尾部反向优先级（统计下游子节点数）';
+          leftL1.textContent = '• m1 · r1 · Slice 1 (c7)：下游依赖 3 个子节点 → 优先级最高';
+          leftL2.textContent = '• m1 · r1 · Slice 0 (c7)：下游依赖 2 个子节点 → 紧随前移至 t=14';
+          leftL3.textContent = '• m0 · r0 与 m1 · r0 依次紧凑接续，t=13..18 完全连续填满';
+          leftNote.textContent = '关键约束：末次前向之前的所有气泡位置不变，峰值显存仍为 1/2 A';
+
+          rightBadge.setAttribute('fill', TOKENS.colors.positive);
+          rightBadgeTxt.textContent = 'Step 3 · Fig. 6';
+          rightTitle.textContent = '尾部反向重排闭合气泡，总长 25 → 22 步';
+          rightL1.textContent = '1. 将 m1 第二轮反向平滑前移至 Stage 3 的 t=13, 14（绿框高亮）。';
+          rightL2.textContent = '2. Stage 3 尾部连续执行 t=13..18，彻底消除原 t=18, 19 气泡。';
+          rightL3.textContent = '3. 整个调度在保持峰值显存 1/2 A 不变的前提下，缩短 3 个时间步。';
+          rightMetricTxt.setAttribute('fill', TOKENS.colors.positive);
+          rightMetricTxt.textContent = '优化结果：Fig. 6 · 峰值 1/2 A 不变 · 总步数 25 → 22 步';
+        }
+      }
+
+      initAnimation({
+        width: WIDTH,
+        height: HEIGHT,
+        durationSeconds: DURATION,
+        fps: 30,
+        renderAt
+      });
+    </script>
+  </body>
+</html>

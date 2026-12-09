@@ -10,6 +10,26 @@ export default {
   targetSeconds: 130,
   animations: [
     {
+      id: 'svpp-causal-deps',
+      entry: 'animations/svpp-causal-deps.html',
+      width: 1600,
+      height: 760,
+      fps: 30,
+      durationSeconds: 9.0,
+      coverSeconds: 2.8,
+      staticSeconds: 8.6
+    },
+    {
+      id: 'svpp-order-contrast',
+      entry: 'animations/svpp-order-contrast.html',
+      width: 1600,
+      height: 760,
+      fps: 30,
+      durationSeconds: 10.0,
+      coverSeconds: 4.5,
+      staticSeconds: 9.5
+    },
+    {
       id: 'svpp-fig4a-memory',
       entry: 'animations/svpp-fig4a.html',
       width: 1600,
@@ -28,6 +48,16 @@ export default {
       durationSeconds: 10.8,
       coverSeconds: 3.4,
       staticSeconds: 10.2
+    },
+    {
+      id: 'svpp-generation-reordering',
+      entry: 'animations/svpp-generation-reordering.html',
+      width: 1600,
+      height: 760,
+      fps: 30,
+      durationSeconds: 10.5,
+      coverSeconds: 4.5,
+      staticSeconds: 10.0
     }
   ],
   async build(ctx) {
