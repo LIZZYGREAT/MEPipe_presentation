@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>MEPipe 细粒度权重梯度调度</title>
+  </head>
+  <body>
+    <svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg>
+    <script type="module">
+      import { initAnimation } from '../../../animation/runtime.mjs';
+      import { createPaperPipelineScene, validateSchedule } from '../../../shared/pipeline.mjs';
+      import { createDemoSchedule } from '../../../shared/example.mjs';
+
+      const WIDTH = 1600;
+      const HEIGHT = 820;
+      const DURATION = 14;
+      const demo = createDemoSchedule();
+      const check = validateSchedule(demo.tasks, { stages: demo.stages });
+      if (!check.ok) throw new Error(`Invalid demo schedule: ${check.errors.join('; ')}`);
+
+      const scene = createPaperPipelineScene(document.getElementById('scene'), {
+        width: WIDTH,
+        height: HEIGHT,
+        title: '细粒度权重梯度调度（p=4, n=4, s=2, v=1）',
+        subtitle: 'B 完成 → W 入队 → 空闲时段执行',
+        caption: '绿色 W 任务不阻塞输入梯度，队列在可用计算窗口中被逐步清空',
+        stages: demo.stages,
+        slots: demo.slots,
+        tasks: demo.tasks,
+        arrows: demo.arrows,
+        queue: demo.queue,
+        legendItems: ['bubble', 'forward', 'backward', 'weightGrad', 'dependency', 'activation'],
+        labelMode: 'explicit',
+        revealMode: 'step-fade',
+        fadeSpan: 0.6,
+        showPlayhead: true,
+        showActiveBorder: true,
+        showActivation: true,
+        activationStage: 0,
+        activationMaxSlots: 8,
+        activationUnitLabel: 'A/8',
+        gridRect: { x: 180, y: 205, w: 1350, h: 410 }
+      });
+
+      await initAnimation({
+        width: WIDTH,
+        height: HEIGHT,
+        durationSeconds: DURATION,
+        fps: 30,
+        renderAt(seconds) {
+          // 将 14 秒展示时间映射到调度逻辑时间 0–14，保证每个任务按依赖顺序出现。
+          scene.updateAt(seconds);
+        }
+      });
+    </script>
+  </body>
+</html>
