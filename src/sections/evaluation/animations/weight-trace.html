@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>权重梯度消融：Stage 6 的迭代尾段</title>
+<style>
+  text { fill: var(--color-ink); font-size: 26px; }
+  .heading { font-size: 35px; font-weight: 700; }
+  .small { font-size: 24px; fill: var(--color-ink-muted); }
+  .caption { font-size: 31px; font-weight: 600; }
+  .tick { text-anchor: middle; font-variant-numeric: tabular-nums; }
+</style>
+<svg viewBox="0 0 1440 560" role="img" aria-label="Figures 11、12 的 Stage 6 轨迹，共用 2.5 到 3.2 秒时间轴">
+  <defs>
+    <pattern id="sync" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect width="10" height="10" fill="var(--color-bg-soft)"/>
+      <path d="M-2 2l4 -4 M0 10l10 -10 M8 12l4 -4" stroke="var(--color-ink-muted)" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <text x="18" y="54" class="heading">Stage 6 · 同一阶段的迭代尾段</text>
+  <g id="legend"></g>
+  <g id="grid"></g>
+  <text x="18" y="188" class="heading">关闭</text><text x="18" y="222" class="small">Figure 11</text>
+  <text x="18" y="312" class="heading">开启</text><text x="18" y="346" class="small">Figure 12</text>
+  <g id="events"></g>
+  <line id="cursor" y1="132" y2="357" stroke="var(--color-ink-dark)" stroke-width="3"/>
+  <text x="18" y="399" class="small">迭代时间（秒）</text>
+  <rect x="0" y="442" width="1440" height="90" rx="10" fill="var(--color-surface-muted)"/>
+  <text id="caption" x="28" y="499" class="caption"></text>
+</svg>
+<script type="module">
+  import { initAnimation } from '../../../animation/runtime.mjs';
+
+  // 从论文矢量图的 Stage 6 读出矩形，按原图横轴换算为秒，四舍五入至 0.001 s。
+  // 两行均从 2.50 s 截取；首块在窗口之前已经开始。R 对应 Grad. ReduceScatter。
+  const off = [
+    ['F', 2.491, 2.515], ['B', 2.518, 2.546], ['W', 2.546, 2.567],
+    ['F', 2.572, 2.597], ['B', 2.599, 2.625], ['W', 2.625, 2.646],
+    ['B', 2.676, 2.708], ['W', 2.708, 2.728], ['B', 2.730, 2.761],
+    ['W', 2.761, 2.782], ['B', 2.784, 2.812], ['W', 2.812, 2.833],
+    ['B', 2.839, 2.866], ['W', 2.866, 2.886], ['R', 2.894, 3.117]
+  ];
+  const on = [['W', 2.462, 2.691], ['R', 2.691, 2.943]];
+  const colors = { F: 'var(--color-forward)', B: 'var(--color-backward)', W: 'var(--color-weight-grad)', R: 'url(#sync)' };
+  const windowStart = 2.5;
+  const windowEnd = 3.2;
+  const x = t => 220 + (t - windowStart) * 1660;
+  const add = (parent, tag, attrs, text) => {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+    if (text !== undefined) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  };
+
+  const legend = document.querySelector('#legend');
+  for (const [kind, label, pos] of [['F','F 前向',720], ['B','B 反向',872], ['W','W 权重梯度',1024], ['R','梯度同步',1240]]) {
+    add(legend, 'rect', { x: pos, y: 32, width: 24, height: 24, fill: colors[kind] });
+    add(legend, 'text', { x: pos + 34, y: 54 }, label);
+  }
+  const grid = document.querySelector('#grid');
+  for (let tick = 25; tick <= 32; tick++) {
+    const pos = x(tick / 10);
+    add(grid, 'line', { x1: pos, x2: pos, y1: 128, y2: 360, stroke: 'var(--color-border)' });
+    add(grid, 'text', { x: pos, y: 399, class: 'tick' }, (tick / 10).toFixed(1));
+  }
+
+  const events = document.querySelector('#events');
+  for (const [row, y] of [[off, 155], [on, 280]]) {
+    for (const [kind, start, end] of row) {
+      const left = x(Math.max(start, windowStart));
+      const width = x(end) - left;
+      add(events, 'rect', { x: left, y, width, height: 62, fill: colors[kind], stroke: 'white' });
+      const label = kind === 'R' ? '梯度同步' : kind;
+      add(events, 'text', { x: left + width / 2, y: y + 41, 'text-anchor': 'middle',
+        'font-weight': 'bold', style: kind === 'R' ? 'paint-order:stroke;stroke:white;stroke-width:7px' : '' }, label);
+    }
+  }
+  const cursor = document.querySelector('#cursor');
+  const caption = document.querySelector('#caption');
+  await initAnimation({
+    width: 1440, height: 560, fps: 30, durationSeconds: 10,
+    renderAt(seconds) {
+      const progress = Math.max(0, Math.min(1, (seconds - 1) / 7));
+      const t = windowStart + progress * (windowEnd - windowStart);
+      cursor.setAttribute('x1', x(t));
+      cursor.setAttribute('x2', x(t));
+      caption.textContent = t < on[0][2] ? '上排的 W 紧跟反向任务，下排此时集中计算已推迟的 W。'
+        : t < on[1][2] ? '下排先开始梯度同步，上排较晚进入同一步骤。'
+        : '开启调度后，Stage 6 更早完成梯度同步。';
+    }
+  });
+</script>
+</html>
