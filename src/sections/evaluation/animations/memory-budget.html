@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>34B 模型的单卡显存预算与两种可运行配置</title>
+<style>
+  text { fill: var(--color-ink-dark); font-size: 33px; }
+  .label { font-weight: 700; }
+  .muted { fill: var(--color-ink-muted); font-size: 28px; }
+  .inside { fill: var(--color-bg); font-weight: 600; }
+  .rule { stroke: var(--color-border); stroke-width: 2; }
+</style>
+<svg viewBox="0 0 1440 620" role="img" aria-label="单卡显存预算固定，两种满足预算的并行配置">
+  <text x="4" y="51" class="label">单卡显存</text>
+  <text x="1434" y="51" text-anchor="end" class="label">RTX 4090 · 24 GB</text>
+  <rect x="4" y="76" width="1430" height="82" fill="var(--color-activation-soft)"/>
+  <rect id="occupied" x="4" y="76" height="82" fill="var(--color-accent)"/>
+  <text id="total-label" x="28" y="129" class="inside">24 GB 总容量</text>
+  <g id="budget-labels">
+    <text x="28" y="129" class="inside">参数、梯度、优化器等占用</text>
+    <text id="remaining" y="129" text-anchor="middle" class="label">激活值约 5 GB</text>
+  </g>
+  <g id="baseline">
+    <text x="4" y="264" class="label">DAPPLE</text>
+    <text x="4" y="308" class="muted">上下文并行 CP=2</text>
+    <text x="410" y="264" class="label">保留层输入</text>
+    <path d="M610 252h95m-12 -10 12 10 -12 10" fill="none" stroke="var(--color-ink-muted)" stroke-width="3"/>
+    <text x="740" y="264">反向时重算激活值</text>
+    <line x1="4" x2="1434" y1="343" y2="343" class="rule"/>
+  </g>
+  <g id="mepipe">
+    <text x="4" y="412" class="label">MEPipe</text>
+    <text x="4" y="458" class="muted">序列流水线 SPP=16</text>
+    <text id="sequence-label" x="410" y="402" class="label">一个样本的序列</text>
+    <g id="slices"></g>
+    <text id="no-recompute" x="1140" y="455" class="label">无需重计算</text>
+  </g>
+  <g id="result">
+    <rect x="4" y="516" width="1430" height="94" fill="var(--color-surface-muted)"/>
+    <text x="28" y="578" class="label">同一显存限制下，MEPipe 相对 DAPPLE 的迭代加速比</text>
+    <text x="1407" y="582" text-anchor="end" style="font-size:58px;font-weight:700">1.22×</text>
+  </g>
+</svg>
+<script type="module">
+  import { initAnimation } from '../../../animation/runtime.mjs';
+
+  const capacityGB = 24;
+  const activationBudgetGB = 5;
+  const occupiedWidth = 1430 * (1 - activationBudgetGB / capacityGB);
+  const sliceCount = 16;
+  const sliceWidth = 640 / sliceCount;
+  const slices = document.querySelector('#slices');
+  for (let i = 0; i < sliceCount; i++) {
+    const piece = document.createElementNS(slices.namespaceURI, 'rect');
+    piece.setAttribute('y', 420);
+    piece.setAttribute('height', 43);
+    piece.setAttribute('width', sliceWidth);
+    piece.setAttribute('fill', 'var(--color-accent)');
+    slices.appendChild(piece);
+  }
+  const progress = (t, start, duration) => Math.max(0, Math.min(1, (t - start) / duration));
+  const show = (id, opacity) => document.getElementById(id).setAttribute('opacity', opacity);
+  document.querySelector('#remaining').setAttribute('x', 4 + (1430 + occupiedWidth) / 2);
+
+  await initAnimation({ width: 1440, height: 620, fps: 30, durationSeconds: 12,
+    renderAt(t) {
+      // 展示容量分解的过程，条长仅表示容量，横轴不表示训练时间。
+      document.querySelector('#occupied').setAttribute('width', 1430 - (1430 - occupiedWidth) * progress(t, 0.5, 1.15));
+      show('total-label', 1 - progress(t, 0.7, 0.5));
+      show('budget-labels', progress(t, 1.2, 0.5));
+      show('baseline', progress(t, 2.4, 0.6));
+      show('mepipe', progress(t, 4.8, 0.5));
+      const split = progress(t, 5.7, 1.8);
+      Array.from(slices.children).forEach((piece, i) => {
+        piece.setAttribute('x', 410 + i * (sliceWidth + 4 * split));
+      });
+      document.querySelector('#sequence-label').textContent = split === 1 ? '一个样本切成 16 片，交错调度' : '一个样本的序列';
+      show('no-recompute', progress(t, 7.5, 0.5));
+      show('result', progress(t, 8.8, 0.7));
+    }
+  });
+</script>
+</html>
