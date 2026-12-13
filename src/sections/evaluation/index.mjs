@@ -1,131 +1,115 @@
-import { toPptHex } from '../../theme/tokens.mjs';
+import { TOKENS, toPptHex } from '../../theme/tokens.mjs';
+
+const { colors, fonts, slide: canvas, fontSize } = TOKENS;
+const x0 = canvas.contentX;
+
+function label(slide, value, x, y, w, { size = fontSize.body, color = colors.inkDark, bold = false, align = 'left' } = {}) {
+  slide.addText(value, {
+    x, y, w, h: 0.53, fontFace: fonts.sans, fontSize: size, bold,
+    align, valign: 'middle', color: toPptHex(color), margin: 0, wrap: false
+  });
+}
+
+function bar(slide, ctx, x, y, width, height, color) {
+  slide.addShape(ctx.pptx.ShapeType.rect, {
+    x, y, w: width, h: height, fill: { color: toPptHex(color) }, line: { type: 'none' }
+  });
+}
+
+const memory = {
+  id: 'evaluation-memory-budget', title: '34B 模型留给激活值的空间只有约 5 GB',
+  subtitle: 'Llama 34B　·　64 张 RTX 4090　·　全局批大小 128　·　流水线 16 阶段',
+  source: 'MEPipe §7.4 · Fig. 10 · Table 8', seconds: 15,
+  animation: 'memory-budget',
+  notes: '0:02–0:17｜点击播放。指显存条：34B 模型用一张 24 GB 卡做一个阶段，留给激活值的只有约 5 GB。DAPPLE 要重算；MEPipe 把序列切成 16 片来调度，省去重算，整轮加速 1.22 倍。'
+};
+const ablation = {
+  id: 'evaluation-weight-ablation', title: 'W 调度让 Stage 6 更早开始梯度同步',
+  subtitle: 'Llama 13B　·　64 张 RTX 4090　·　全局批大小 64　·　流水线 8 阶段，每个样本切 4 片',
+  source: 'MEPipe §7.5 · Figs. 11–12 · Table 5', seconds: 17,
+  animation: 'weight-trace',
+  notes: '0:17–0:34｜点击播放。换到 13B，只切换 W 调度。上排每次反向后立即算 W；下排把推迟的 W 集中算完。看两块斜纹的左边：同一阶段提前约 0.20 秒开始同步。放到整轮，性能提高 9.4%。'
+};
+
+function addExperiment(ctx, { animation, notes, ...meta }) {
+  const slide = ctx.addSlide({ ...meta, layout: 'diagram' });
+  ctx.components.video(slide, ctx.media(animation), { x: x0, y: 1.57, w: canvas.contentW });
+  slide.addNotes(notes);
+}
 
 function addSpeedupSlide(ctx) {
-  const { theme } = ctx;
   const slide = ctx.addSlide({
-    id: 'evaluation-speedup',
-    layout: 'diagram',
-    title: '同一套硬件上，一轮训练快了多少？',
-    subtitle: 'Llama 13B  ·  64 张 RTX 4090  ·  序列长度 4096',
-    source: 'MEPipe §7.1–7.2 · Fig. 8 · Table 5',
-    seconds: 18
+    id: 'evaluation-speedup', layout: 'diagram', title: '同样 64 张卡，小批量的加速最明显',
+    subtitle: 'Llama 13B　·　64 张 RTX 4090　·　序列长度 4096　·　每组以最快基线 DAPPLE 的单轮时间为 100%',
+    source: 'MEPipe §7.1–7.2 · Fig. 8 · Table 5', seconds: 11
   });
-
-  slide.addChart(ctx.pptx.ChartType.bar, [{
-    name: '相对 DAPPLE 的迭代加速比',
-    labels: ['32', '64', '128'],
-    values: [1.68, 1.49, 1.36]
-  }], {
-    x: theme.slide.contentX, y: 1.65, w: theme.slide.contentW, h: 3.85,
-    barDir: 'col', barGrouping: 'clustered', barGapWidthPct: 115,
-    chartColors: [toPptHex(theme.colors.accent)],
-    showLegend: false, showValue: true,
-    dataLabelPosition: 'outEnd', dataLabelFormatCode: '0.00"×"',
-    dataLabelFontFace: theme.fonts.sans, dataLabelFontSize: 22, dataLabelFontBold: true,
-    dataLabelColor: toPptHex(theme.colors.inkDark),
-    catAxisLabelFontFace: theme.fonts.sans, catAxisLabelFontSize: 17,
-    showCatAxisTitle: true, catAxisTitle: '全局批大小（样本数）',
-    catAxisTitleFontFace: theme.fonts.sans, catAxisTitleFontSize: 16,
-    showValAxisTitle: true, valAxisTitle: '相对 DAPPLE 的加速比',
-    valAxisTitleFontFace: theme.fonts.sans, valAxisTitleFontSize: 16,
-    valAxisLabelFormatCode: '0.0"×"', valAxisLabelFontSize: 14,
-    valAxisMinVal: 0, valAxisMaxVal: 2, valAxisMajorUnit: 0.5,
-    valGridLine: { color: toPptHex(theme.colors.borderSubtle), size: 0.6 }
-  });
-  ctx.components.callout(slide, {
-    x: theme.slide.contentX, y: 5.64, w: theme.slide.contentW, h: 1.04,
-    body: '比较方法包括 DAPPLE、VPP、ZB、ZBV。三组中最快的基线均为 DAPPLE。\n全局批大小为 128 时，Table 5 将 ZBV 标为显存不足。'
-  });
-  slide.addNotes('0:19–0:37｜把 SVPP 和权重梯度调度合起来。在 64 张 4090 上训练 Llama 13B。和最快的对照方法 DAPPLE 比，一批 32 个样本时加速 1.68 倍。批量增到 128，加速比仍有 1.36 倍。这里比较的是每轮迭代时间。\n核数：Figure 8、摘要及结论写 1.68×，§7.2 正文写 1.86×，投影采用图中值。');
-}
-
-function addAblationSlide(ctx) {
-  const { theme, components } = ctx;
-  const slide = ctx.addSlide({
-    id: 'evaluation-weight-ablation',
-    layout: 'diagram',
-    title: '把 W 挪进空闲时段，实测性能提升 9.4%',
-    subtitle: 'Llama 13B  ·  64 张 RTX 4090  ·  全局批大小 64  ·  PP=8，SPP=4',
-    source: 'MEPipe §7.5 · Figs. 11–12 · Table 5',
-    seconds: 17
-  });
-  components.video(slide, ctx.media('weight-trace'), {
-    x: theme.slide.contentX, y: 1.52, w: theme.slide.contentW
-  });
-  slide.addText('对照条件：同一套 MEPipe，只切换细粒度权重梯度调度。', {
-    x: theme.slide.contentX, y: 6.3, w: theme.slide.contentW, h: 0.44,
-    fontFace: theme.fonts.sans, fontSize: theme.fontSize.caption,
-    color: toPptHex(theme.colors.inkMuted), margin: 0
-  });
-  slide.addNotes('0:02–0:19｜进入即点视频。看同一阶段：上排每次反向后就算 W，下排把推迟的 W 集中算完，更早进入梯度同步。对整轮训练，这项改动让性能提高了 9.4%。视频停在尾帧后切到整套系统。');
-}
-
-// 每个机箱画八个插槽；机箱数与 Table 9 的两套实际集群一致。
-function drawCluster(slide, ctx, zone, { name, servers, price, total, time }) {
-  const { theme, pptx } = ctx;
-  const ink = toPptHex(theme.colors.inkDark);
-  const text = (value, y, size, bold = false) => slide.addText(value, {
-    x: zone.x, y, w: zone.w, h: 0.52, fontFace: theme.fonts.sans,
-    fontSize: size, bold, color: ink, margin: 0, valign: 'middle'
-  });
-  text(name, 1.64, theme.fontSize.heading, true);
-  for (let i = 0; i < servers; i++) {
-    const x = zone.x + (i % 4) * 1.39;
-    const y = 2.45 + Math.floor(i / 4) * 0.48;
-    slide.addShape(pptx.ShapeType.rect, {
-      x, y, w: 1.26, h: 0.37, rectRadius: 0.03,
-      fill: { color: toPptHex(theme.colors.surfaceMuted) },
-      line: { color: toPptHex(theme.colors.inkMuted), width: 0.9 }
-    });
-    for (let slot = 0; slot < 8; slot++) {
-      slide.addShape(pptx.ShapeType.rect, {
-        x: x + 0.09 + slot * 0.14, y: y + 0.095, w: 0.085, h: 0.18,
-        fill: { color: toPptHex(theme.colors.accent) }, line: { type: 'none' }
-      });
-    }
+  const plotX = x0 + 2.28;
+  const plotW = 6.85;
+  const resultX = x0 + 9.55;
+  label(slide, '全局批大小', x0, 1.78, 2, { size: fontSize.caption });
+  label(slide, '单轮迭代时间占比', plotX, 1.78, 5, { size: fontSize.caption });
+  label(slide, '迭代加速比', resultX, 1.78, 2.1, { size: fontSize.caption });
+  // 灰细线为同批量的 DAPPLE 全长；深色粗条为 MEPipe 时间占比。
+  const results = [[32, 1.68], [64, 1.49], [128, 1.36]];
+  for (const [i, [batch, speedup]] of results.entries()) {
+    const y = 2.69 + i * 1.22;
+    const ratio = 1 / speedup;
+    label(slide, String(batch), x0, y, 2, { bold: true, size: 30 });
+    bar(slide, ctx, plotX, y + 0.2, plotW, 0.08, colors.border);
+    bar(slide, ctx, plotX, y + 0.04, plotW * ratio, 0.4, colors.accent);
+    label(slide, Math.round(100 * ratio) + '%', plotX + plotW * ratio - 1.03, y - 0.025, 0.9,
+      { size: fontSize.caption, bold: true, align: 'right', color: colors.bg });
+    label(slide, speedup.toFixed(2) + '×', resultX, y, 2.1, { size: 31, bold: true });
   }
-  text(`${servers} 台 × ${price} 万美元 = ${total} 万美元`, 3.59, theme.fontSize.bodyCompact);
-  text(`${time} 毫秒 / 轮`, 4.25, 31, true);
+  label(slide, '深色粗条为 MEPipe，灰线终点为同组 DAPPLE（100%）。', plotX, 6.16, 9.5,
+    { size: fontSize.caption, color: colors.inkMuted });
+  slide.addNotes('0:34–0:45｜再看整套系统。一批 32 个样本时，MEPipe 一轮只用 DAPPLE 约六成的时间，加速 1.68 倍。批量增至 128，加速仍有 1.36 倍。各组独立归一化。Figure 8、摘要、结论写 1.68×，§7.2 正文写 1.86×，采用图中值。');
 }
 
 function addCostSlide(ctx) {
-  const { theme, components } = ctx;
   const slide = ctx.addSlide({
-    id: 'evaluation-hardware-cost',
-    layout: 'comparison',
-    title: '回到开场的两种 GPU：每轮都约 6 秒',
-    subtitle: 'Llama 13B  ·  全局批大小 128  ·  每个机箱代表一台八卡服务器',
-    source: 'MEPipe §7.6 · Table 9',
-    seconds: 18
+    id: 'evaluation-hardware-cost', layout: 'comparison', title: '每轮都约 6 秒，4090 集群采购价仅为四成',
+    subtitle: 'Llama 13B　·　全局批大小 128　·　按论文时期的八卡服务器采购价计算',
+    source: 'MEPipe §7.6 · Table 9', seconds: 10
   });
-  drawCluster(slide, ctx, ctx.zones.comparison.left, {
-    name: '32 张 A100（80 GB）', servers: 4, price: 15, total: 60, time: 6131
-  });
-  drawCluster(slide, ctx, ctx.zones.comparison.right, {
-    name: '64 张 RTX 4090（24 GB）', servers: 8, price: 3, total: 24, time: 5852
-  });
-  components.callout(slide, {
-    x: theme.slide.contentX, y: 5.2, w: theme.slide.contentW, h: 1.35,
-    title: '约 2.5× 的性价比',
-    body: '迭代时间接近时，RTX 4090 集群只需约四成的服务器采购成本。'
-  });
-  slide.addNotes('0:37–0:55｜回到开场的两种卡。两套集群每轮都约六秒。按论文当时的采购价，八台 4090 共 24 万美元，四台 A100 共 60 万。提前释放激活值，再用就绪任务填补等待，让显存有限的 GPU 也能高效训练。');
+  const timeX = x0 + 4.15;
+  const costX = x0 + 8.23;
+  const width = 3.2;
+  label(slide, '集群配置', x0, 1.78, 3.8, { size: fontSize.caption });
+  label(slide, '单轮迭代时间', timeX, 1.78, width, { size: fontSize.caption });
+  label(slide, '整机采购价', costX, 1.78, width, { size: fontSize.caption });
+  const clusters = [
+    { name: '32 张 A100', servers: 4, unitPrice: 15, ms: 6131 },
+    { name: '64 张 RTX 4090', servers: 8, unitPrice: 3, ms: 5852 }
+  ];
+  for (const [i, { name, servers, unitPrice, ms }] of clusters.entries()) {
+    const y = 2.52 + i * 1.55;
+    const price = servers * unitPrice;
+    label(slide, name, x0, y, 4, { size: 26, bold: true });
+    label(slide, servers + ' 台 × ' + unitPrice + ' 万美元', x0, y + 0.58, 3.9,
+      { size: fontSize.caption, color: colors.inkMuted });
+    label(slide, (ms / 1000).toFixed(3) + ' 秒', timeX, y, width, { size: 26, bold: true });
+    label(slide, price + ' 万美元', costX, y, width, { size: 26, bold: true });
+    bar(slide, ctx, timeX, y + 0.72, width * ms / 6131, 0.17, colors.inkMuted);
+    bar(slide, ctx, costX, y + 0.72, width * price / 60, 0.17, colors.accent);
+  }
+  label(slide, '在这组实验中，相近的迭代性能对应约 2.5 倍的采购性价比。', x0, 5.96, canvas.contentW,
+    { size: fontSize.bodyCompact, bold: true });
+  slide.addNotes('0:45–0:55｜回到开场。两套集群每轮都约六秒。按论文的整机采购价，4090 集群花 24 万美元，A100 花 60 万，前者只需四成。');
 }
 
 export default {
-  id: 'evaluation',
-  title: '实验分析与总结',
-  speaker: 'B',
-  targetSeconds: 55,
-  animations: [{
-    id: 'weight-trace', entry: 'animations/weight-trace.html',
-    width: 1440, height: 560, fps: 30, durationSeconds: 10, coverSeconds: 0, staticSeconds: 9
-  }],
+  id: 'evaluation', title: '实验分析与总结', speaker: 'B', targetSeconds: 55,
+  animations: [
+    { id: 'memory-budget', durationSeconds: 12, coverSeconds: 2.1, staticSeconds: 11 },
+    { id: 'weight-trace', durationSeconds: 13, coverSeconds: 0, staticSeconds: 12 }
+  ].map(spec => ({ ...spec, entry: 'animations/' + spec.id + '.html', width: 1440, height: 620, fps: 30 })),
   build(ctx) {
     const slide = ctx.addSlide({ id: 'evaluation-divider', layout: 'divider', seconds: 2 });
-    ctx.components.sectionDivider(slide, { number: '04', title: '实验分析与总结', subtitle: '从 W 队列到实测迭代时间' });
-    slide.addNotes('0:00–0:02｜B 接过 A 的方法介绍：W 调度实际快了多少？随即切到实测时间线。');
-    addAblationSlide(ctx);
+    ctx.components.sectionDivider(slide, { number: '04', title: '实验分析与总结', subtitle: '调度给真实训练带来了什么？' });
+    slide.addNotes('0:00–0:02｜B 接过 A：真实训练快了多少？');
+    addExperiment(ctx, memory);
+    addExperiment(ctx, ablation);
     addSpeedupSlide(ctx);
     addCostSlide(ctx);
   }

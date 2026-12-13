@@ -1,35 +1,43 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<title>权重梯度消融：Stage 6 的迭代尾段</title>
+<title>Stage 6 尾段的 W 计算与梯度同步起点</title>
 <style>
-  text { fill: var(--color-ink); font-size: 26px; }
-  .heading { font-size: 35px; font-weight: 700; }
-  .small { font-size: 24px; fill: var(--color-ink-muted); }
-  .caption { font-size: 31px; font-weight: 600; }
-  .tick { text-anchor: middle; font-variant-numeric: tabular-nums; }
+  text { fill: var(--color-ink-dark); font-size: 30px; }
+  .label { font-weight: 700; }
+  .muted { fill: var(--color-ink-muted); font-size: 25px; }
+  .tick { font-variant-numeric: tabular-nums; text-anchor: middle; }
+  .sync-text { paint-order: stroke; stroke: var(--color-bg); stroke-width: 7; }
 </style>
-<svg viewBox="0 0 1440 560" role="img" aria-label="Figures 11、12 的 Stage 6 轨迹，共用 2.5 到 3.2 秒时间轴">
+<svg viewBox="0 0 1440 620" role="img" aria-label="同一实测阶段在两种 W 配置下的尾段轨迹及同步起点差">
   <defs>
-    <pattern id="sync" width="10" height="10" patternUnits="userSpaceOnUse">
-      <rect width="10" height="10" fill="var(--color-bg-soft)"/>
-      <path d="M-2 2l4 -4 M0 10l10 -10 M8 12l4 -4" stroke="var(--color-ink-muted)" stroke-width="2"/>
+    <pattern id="sync" width="12" height="12" patternUnits="userSpaceOnUse">
+      <rect width="12" height="12" fill="var(--color-surface-muted)"/>
+      <path d="M-2 2l4 -4 M0 12l12 -12 M10 14l4 -4" stroke="var(--color-ink-faint)" stroke-width="2"/>
     </pattern>
+    <clipPath id="plot"><rect x="198" y="70" width="1200" height="335"/></clipPath>
+    <clipPath id="on-reveal"><rect id="on-mask" x="198" y="290" height="80"/></clipPath>
   </defs>
-  <text x="18" y="54" class="heading">Stage 6 · 同一阶段的迭代尾段</text>
-  <g id="legend"></g>
-  <g id="grid"></g>
-  <text x="18" y="188" class="heading">关闭</text><text x="18" y="222" class="small">Figure 11</text>
-  <text x="18" y="312" class="heading">开启</text><text x="18" y="346" class="small">Figure 12</text>
-  <g id="events"></g>
-  <line id="cursor" y1="132" y2="357" stroke="var(--color-ink-dark)" stroke-width="3"/>
-  <text x="18" y="399" class="small">迭代时间（秒）</text>
-  <rect x="0" y="442" width="1440" height="90" rx="10" fill="var(--color-surface-muted)"/>
-  <text id="caption" x="28" y="499" class="caption"></text>
+  <text x="4" y="49" class="label">Stage 6 · 迭代尾段</text>
+  <text x="1433" y="49" text-anchor="end" class="muted">F 前向　　 B 反向　　 W 权重梯度　　 斜纹 梯度同步</text>
+  <text x="4" y="145" class="label">调度关闭</text><text x="4" y="183" class="muted">Figure 11</text>
+  <g id="on-label"><text x="4" y="331" class="label">调度开启</text><text x="4" y="369" class="muted">Figure 12</text></g>
+  <g clip-path="url(#plot)">
+    <g id="grid"></g><g id="off-row"></g><g id="on-row" clip-path="url(#on-reveal)"></g>
+    <g id="difference">
+      <path id="bracket" fill="none" stroke="var(--color-ink-dark)" stroke-width="3"/>
+      <text id="off-start" y="210" class="muted"></text>
+      <text id="on-start" y="288" class="muted" text-anchor="end"></text>
+      <text id="delta" y="248" class="label tick"></text>
+    </g>
+  </g>
+  <g id="ticks"></g><text x="4" y="448" class="muted">迭代时间（秒）</text>
+  <rect x="4" y="501" width="1430" height="108" fill="var(--color-surface-muted)"/>
+  <text id="caption" x="28" y="570" class="label"></text>
+  <text id="performance" x="1407" y="578" text-anchor="end" style="font-size:58px;font-weight:700">+9.4%</text>
 </svg>
 <script type="module">
   import { initAnimation } from '../../../animation/runtime.mjs';
-
   // 从论文矢量图的 Stage 6 读出矩形，按原图横轴换算为秒，四舍五入至 0.001 s。
   // 两行均从 2.50 s 截取；首块在窗口之前已经开始。R 对应 Grad. ReduceScatter。
   const off = [
@@ -40,53 +48,78 @@
     ['B', 2.839, 2.866], ['W', 2.866, 2.886], ['R', 2.894, 3.117]
   ];
   const on = [['W', 2.462, 2.691], ['R', 2.691, 2.943]];
-  const colors = { F: 'var(--color-forward)', B: 'var(--color-backward)', W: 'var(--color-weight-grad)', R: 'url(#sync)' };
-  const windowStart = 2.5;
-  const windowEnd = 3.2;
-  const x = t => 220 + (t - windowStart) * 1660;
-  const add = (parent, tag, attrs, text) => {
-    const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-    for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-    if (text !== undefined) el.textContent = text;
+
+  const fills = { F: 'var(--color-forward)', B: 'var(--color-backward)', W: 'var(--color-weight-grad)', R: 'url(#sync)' };
+  const left = 198;
+  const width = 1200;
+  const offSync = off.find(([kind]) => kind === 'R')[1];
+  const onSync = on.find(([kind]) => kind === 'R')[1];
+  const progress = (t, start, duration) => Math.max(0, Math.min(1, (t - start) / duration));
+  const byId = id => document.getElementById(id);
+  function append(parent, tag, attrs, label) {
+    const el = document.createElementNS(parent.namespaceURI, tag);
+    for (const [name, value] of Object.entries(attrs)) el.setAttribute(name, value);
+    if (label) el.textContent = label;
     parent.appendChild(el);
     return el;
-  };
-
-  const legend = document.querySelector('#legend');
-  for (const [kind, label, pos] of [['F','F 前向',720], ['B','B 反向',872], ['W','W 权重梯度',1024], ['R','梯度同步',1240]]) {
-    add(legend, 'rect', { x: pos, y: 32, width: 24, height: 24, fill: colors[kind] });
-    add(legend, 'text', { x: pos + 34, y: 54 }, label);
   }
-  const grid = document.querySelector('#grid');
-  for (let tick = 25; tick <= 32; tick++) {
-    const pos = x(tick / 10);
-    add(grid, 'line', { x1: pos, x2: pos, y1: 128, y2: 360, stroke: 'var(--color-border)' });
-    add(grid, 'text', { x: pos, y: 399, class: 'tick' }, (tick / 10).toFixed(1));
-  }
-
-  const events = document.querySelector('#events');
-  for (const [row, y] of [[off, 155], [on, 280]]) {
-    for (const [kind, start, end] of row) {
-      const left = x(Math.max(start, windowStart));
-      const width = x(end) - left;
-      add(events, 'rect', { x: left, y, width, height: 62, fill: colors[kind], stroke: 'white' });
-      const label = kind === 'R' ? '梯度同步' : kind;
-      add(events, 'text', { x: left + width / 2, y: y + 41, 'text-anchor': 'middle',
-        'font-weight': 'bold', style: kind === 'R' ? 'paint-order:stroke;stroke:white;stroke-width:7px' : '' }, label);
+  const rows = [];
+  for (const [id, data, y] of [['off-row', off, 112], ['on-row', on, 300]]) {
+    for (const [kind, start, end] of data) {
+      const rect = append(byId(id), 'rect', { y, height: 62, fill: fills[kind], stroke: 'var(--color-bg)' });
+      const label = append(byId(id), 'text', { y: y + 42, class: kind === 'R' ? 'label tick sync-text' : 'label tick' },
+        kind === 'R' ? '梯度同步' : kind);
+      rows.push({ start, end, rect, label });
     }
   }
-  const cursor = document.querySelector('#cursor');
-  const caption = document.querySelector('#caption');
-  await initAnimation({
-    width: 1440, height: 560, fps: 30, durationSeconds: 10,
-    renderAt(seconds) {
-      const progress = Math.max(0, Math.min(1, (seconds - 1) / 7));
-      const t = windowStart + progress * (windowEnd - windowStart);
-      cursor.setAttribute('x1', x(t));
-      cursor.setAttribute('x2', x(t));
-      caption.textContent = t < on[0][2] ? '上排的 W 紧跟反向任务，下排此时集中计算已推迟的 W。'
-        : t < on[1][2] ? '下排先开始梯度同步，上排较晚进入同一步骤。'
-        : '开启调度后，Stage 6 更早完成梯度同步。';
+  const ticks = [];
+  for (let i = 50; i <= 64; i++) {
+    const line = append(byId('grid'), 'line', { y1: 84, y2: 394, stroke: 'var(--color-border-subtle)' });
+    const label = append(byId('ticks'), 'text', { y: 448, class: 'tick muted' }, (i / 20).toFixed(2));
+    ticks.push({ time: i / 20, minor: i % 2 === 1, line, label });
+  }
+  byId('off-start').textContent = '约 ' + offSync.toFixed(2) + ' 秒';
+  byId('on-start').textContent = '约 ' + onSync.toFixed(2) + ' 秒';
+  byId('delta').textContent = '提前约 ' + (offSync - onSync).toFixed(2) + ' 秒';
+  await initAnimation({ width: 1440, height: 620, fps: 30, durationSeconds: 13,
+    renderAt(t) {
+      // 先在关闭调度的一行读 B/W 对，再连续拉远到两次运行共用的绝对时间刻度。
+      const zoom = progress(t, 2.2, 1.7);
+      const start = 2.675 + (2.50 - 2.675) * zoom;
+      const end = 2.887 + (3.20 - 2.887) * zoom;
+      const x = time => left + width * (time - start) / (end - start);
+      for (const task of rows) {
+        const a = Math.max(left, x(task.start));
+        const b = Math.min(left + width, x(task.end));
+        task.rect.setAttribute('x', a);
+        task.rect.setAttribute('width', Math.max(0, b - a));
+        task.label.setAttribute('x', (a + b) / 2);
+        task.label.setAttribute('opacity', b - a >= 24 ? 1 : 0);
+      }
+      for (const tick of ticks) {
+        const pos = x(tick.time);
+        const visible = tick.time >= start - 0.00001 && tick.time <= end + 0.00001;
+        const opacity = visible ? (tick.minor ? 1 - zoom : 1) : 0;
+        tick.line.setAttribute('x1', pos);
+        tick.line.setAttribute('x2', pos);
+        tick.line.setAttribute('opacity', opacity);
+        tick.label.setAttribute('x', pos);
+        tick.label.setAttribute('opacity', opacity);
+      }
+      byId('on-label').setAttribute('opacity', progress(t, 4, 0.4));
+      byId('on-mask').setAttribute('width', width * progress(t, 4.2, 2.5));
+      const a = x(onSync);
+      const b = x(offSync);
+      byId('bracket').setAttribute('d', 'M' + a + ' 300V264H' + b + 'V174');
+      byId('off-start').setAttribute('x', b + 9);
+      byId('on-start').setAttribute('x', a - 9);
+      byId('delta').setAttribute('x', (a + b) / 2);
+      byId('difference').setAttribute('opacity', progress(t, 7, 0.7));
+      byId('performance').setAttribute('opacity', progress(t, 9.8, 0.6));
+      byId('caption').textContent = t < 4 ? '关闭细粒度调度时，每段反向计算后紧接着计算 W。'
+        : t < 7 ? '开启后，Stage 6 在尾段集中计算已推迟的 W。'
+        : t < 9.8 ? '同一阶段开始梯度同步：约 2.89 秒 → 2.69 秒'
+        : '13B 整轮训练性能提升（开启相对关闭）';
     }
   });
 </script>
