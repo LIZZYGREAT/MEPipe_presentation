@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>SVPP 切片级交错调度与激活显存演化 (Fig. 4a)</title>
+  </head>
+  <body>
+    <svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg>
+    <script type="module">
+      import { initAnimation } from '../../../animation/runtime.mjs';
+      import { TOKENS, getTaskColor, getContrastInk } from '../../../theme/tokens.mjs';
+      import { buildFig4aSchedule } from '../schedules.mjs';
+
+      const SVG_NS = 'http://www.w3.org/2000/svg';
+      const WIDTH = 1600;
+      const HEIGHT = 760;
+      const DURATION = 13.5;
+
+      const schedule = buildFig4aSchedule();
+      const { stages: STAGES, slots: SLOTS, tasks, arrows } = schedule;
+
+      function el(tag, attrs = {}, parent = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+        }
+        if (parent) parent.appendChild(node);
+        return node;
+      }
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      function easeOutCubic(v) {
+        const x = clamp01(v);
+        return 1 - Math.pow(1 - x, 3);
+      }
+
+      /**
+       * 分段平滑时钟：在 t=6.5..10.5（达到 5A/8 峰值与首次反向释放）放慢推进，方便现场讲解
+       */
+      function mapSecondsToLogicalT(sec) {
+        if (sec <= 0) return 0;
+        if (sec < 3.6) {
+          return (sec / 3.6) * 7.0;
+        }
+        if (sec < 7.2) {
+          return 7.0 + ((sec - 3.6) / 3.6) * 4.5;
+        }
+        if (sec < 11.4) {
+          return 11.5 + ((sec - 7.2) / 4.2) * 10.5;
+        }
+        return SLOTS;
+      }
+
+      const svg = document.getElementById('scene');
+      svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+      el('rect', { x: 0, y: 0, width: WIDTH, height: HEIGHT, fill: TOKENS.colors.bg }, svg);
+
+      const defs = el('defs', {}, svg);
+      const marker = el(
+        'marker',
+        {
+          id: 'dep-arrow',
+          viewBox: '0 0 10 10',
+          refX: '8.5',
+          refY: '5',
+          markerWidth: '6',
+          markerHeight: '6',
+          orient: 'auto-start-reverse'
+        },
+        defs
+      );
+      el('path', { d: 'M 0 1.2 L 9 5 L 0 8.8 z', fill: TOKENS.colors.dependency }, marker);
+
+      // ==================== 顶部图例与案例配置参数 ====================
+      function drawTopBar() {
+        const g = el('g', {}, svg);
+        const y = 16;
+        const h = 24;
+        let cx = 46;
+
+        el('rect', { x: cx, y, width: 24, height: h, fill: '#FFFFFF', stroke: TOKENS.colors.gridLine, 'stroke-width': 1.5 }, g);
+        el('text', { x: cx + 32, y: y + 18, 'font-size': 16.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = 'Bubble';
+        cx += 108;
+
+        TOKENS.colors.forwardRamp.forEach((c, i) => {
+          el('rect', { x: cx + i * 16, y, width: 16, height: h, fill: c, stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        });
+        el('text', { x: cx + 72, y: y + 18, 'font-size': 16.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = 'Forward (m0–m3)';
+        cx += 224;
+
+        TOKENS.colors.backwardRamp.forEach((c, i) => {
+          el('rect', { x: cx + i * 16, y, width: 16, height: h, fill: c, stroke: TOKENS.colors.gridLine, 'stroke-width': 1.3 }, g);
+        });
+        el('text', { x: cx + 72, y: y + 18, 'font-size': 16.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = 'Backward (m0–m3)';
+        cx += 236;
+
+        el(
+          'line',
+          {
+            x1: cx,
+            y1: y + h / 2,
+            x2: cx + 36,
+            y2: y + h / 2,
+            stroke: TOKENS.colors.dependency,
+            'stroke-width': 2,
+            'stroke-dasharray': '5 3',
+            'marker-end': 'url(#dep-arrow)'
+          },
+          g
+        );
+        el('text', { x: cx + 44, y: y + 18, 'font-size': 16.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = '依赖';
+        cx += 102;
+
+        el('rect', { x: cx, y, width: 22, height: h, fill: TOKENS.colors.activation, stroke: TOKENS.colors.gridLine, 'stroke-width': 1.4 }, g);
+        el('text', { x: cx + 30, y: y + 18, 'font-size': 16.5, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = '驻留激活 (A/8)';
+
+        el(
+          'rect',
+          {
+            x: 1036,
+            y: 10,
+            width: 518,
+            height: 36,
+            rx: 6,
+            fill: TOKENS.colors.accentSoft,
+            stroke: TOKENS.colors.border,
+            'stroke-width': 1.2
+          },
+          g
+        );
+        const cfg = el(
+          'text',
+          {
+            x: 1295,
+            y: 34,
+            'text-anchor': 'middle',
+            'font-size': 16.5,
+            'font-weight': 700,
+            fill: TOKENS.colors.accent
+          },
+          g
+        );
+        cfg.textContent = 'Fig. 4(a)：p = 4, n = 4, s = 2, v = 1 · 数字 0/1 为 Slice';
+      }
+      drawTopBar();
+
+      // ==================== 上半部：4-Stage × 22-Slot 流水线网格 ====================
+      const gridX = 146;
+      const gridY = 96;
+      const slotW = 64;
+      const rowH = 72;
+      const gridW = SLOTS * slotW; // 1408
+      const gridH = STAGES * rowH; // 288
+
+      const gridLayer = el('g', {}, svg);
+      for (let st = 0; st < STAGES; st++) {
+        const ry = gridY + st * rowH;
+        const stLbl = el(
+          'text',
+          {
+            x: gridX - 18,
+            y: ry + rowH / 2 + 8,
+            'text-anchor': 'end',
+            'font-size': 22,
+            'font-weight': 700,
+            fill: TOKENS.colors.inkDark
+          },
+          gridLayer
+        );
+        stLbl.textContent = `Stage ${st}`;
+
+        for (let t = 0; t < SLOTS; t++) {
+          const isStage0FirstBwd = st === 0 && t === 8;
+          el(
+            'rect',
+            {
+              x: gridX + t * slotW,
+              y: ry,
+              width: slotW,
+              height: rowH,
+              fill: isStage0FirstBwd ? '#FFF8F3' : TOKENS.colors.bubbleCell,
+              stroke: TOKENS.colors.border,
+              'stroke-width': 1
+            },
+            gridLayer
+          );
+        }
+
+        el(
+          'rect',
+          {
+            x: gridX,
+            y: ry,
+            width: gridW,
+            height: rowH,
+            fill: 'none',
+            stroke: TOKENS.colors.gridLine,
+            'stroke-width': 2
+          },
+          gridLayer
+        );
+      }
+
+      // 逻辑时间轴刻度
+      const tickNodes = [];
+      for (let t = 0; t <= SLOTS; t++) {
+        const tx = gridX + t * slotW;
+        const isKey = t === 0 || t === 5 || t === 8 || t === 14 || t === 22 || t % 2 === 0;
+        if (!isKey) continue;
+        const tick = el(
+          'text',
+          {
+            x: tx,
+            y: gridY + gridH + 24,
+            'text-anchor': 'middle',
+            'font-size': t === 8 ? 16 : 14.5,
+            'font-weight': t === 8 ? 700 : 500,
+            fill: t === 8 ? TOKENS.colors.highlight : TOKENS.colors.inkMuted
+          },
+          gridLayer
+        );
+        tick.textContent = `t=${t}`;
+        tickNodes.push({ t, node: tick });
+      }
+
+      // 顶部关键阶段标注（随时间浮现）
+      const calloutFirstBwd = el('g', { opacity: 0 }, svg);
+      const bwdX = gridX + 8.5 * slotW;
+      el(
+        'line',
+        {
+          x1: bwdX,
+          y1: gridY - 24,
+          x2: bwdX,
+          y2: gridY - 3,
+          stroke: TOKENS.colors.highlight,
+          'stroke-width': 2.2
+        },
+        calloutFirstBwd
+      );
+      el(
+        'polygon',
+        {
+          points: `${bwdX},${gridY - 1} ${bwdX - 5},${gridY - 9} ${bwdX + 5},${gridY - 9}`,
+          fill: TOKENS.colors.highlight
+        },
+        calloutFirstBwd
+      );
+      const bwdCalloutTxt = el(
+        'text',
+        {
+          x: bwdX,
+          y: gridY - 30,
+          'text-anchor': 'middle',
+          'font-size': 17,
+          'font-weight': 700,
+          fill: TOKENS.colors.highlight
+        },
+        calloutFirstBwd
+      );
+      bwdCalloutTxt.textContent = 't=8：Stage 0 首次反向启动（此前仅累积 f = 5 个前向）';
+
+      // 任务块渲染层
+      const taskLayer = el('g', {}, svg);
+      const arrowLayer = el('g', {}, svg);
+      const activeLayer = el('g', {}, svg);
+      const taskMap = new Map();
+
+      const renderedTasks = tasks.map((task) => {
+        const x = gridX + task.start * slotW;
+        const y = gridY + task.stage * rowH;
+        const fill = getTaskColor(task.kind, task.microBatch, { useRamp: true });
+        const ink = getContrastInk(fill);
+
+        const g = el('g', { opacity: 0 }, taskLayer);
+        el(
+          'rect',
+          {
+            x,
+            y,
+            width: slotW,
+            height: rowH,
+            fill,
+            stroke: TOKENS.colors.gridLine,
+            'stroke-width': 1.7
+          },
+          g
+        );
+
+        const isBwd = task.kind === 'B';
+        const tag = el(
+          'text',
+          {
+            x: isBwd ? x + 6 : x + slotW - 5,
+            y: y + 16,
+            'text-anchor': isBwd ? 'start' : 'end',
+            'font-size': 12.5,
+            'font-weight': 700,
+            fill: ink,
+            opacity: 0.9
+          },
+          g
+        );
+        tag.textContent = `${task.kind}${task.microBatch}`;
+
+        const sliceTxt = el(
+          'text',
+          {
+            x: x + slotW / 2,
+            y: y + rowH / 2 + 12,
+            'text-anchor': 'middle',
+            'font-size': 27,
+            'font-weight': 700,
+            fill: ink
+          },
+          g
+        );
+        sliceTxt.textContent = String(task.slice);
+
+        const activeRect = el(
+          'rect',
+          {
+            x: x + 1.5,
+            y: y + 1.5,
+            width: slotW - 3,
+            height: rowH - 3,
+            fill: 'none',
+            stroke: task.stage === 0 && task.kind === 'B' && task.start === 8 ? TOKENS.colors.highlight : TOKENS.colors.inkDark,
+            'stroke-width': 3.6,
+            opacity: 0
+          },
+          activeLayer
+        );
+
+        const obj = {
+          task,
+          g,
+          activeRect,
+          cx: x + slotW / 2,
+          cy: y + rowH / 2
+        };
+        taskMap.set(task.id, obj);
+        return obj;
+      });
+
+      const renderedArrows = arrows
+        .map((edge) => {
+          const from = taskMap.get(edge.from);
+          const to = taskMap.get(edge.to);
+          if (!from || !to) return null;
+          const dx = to.cx - from.cx;
+          const dy = to.cy - from.cy;
+          const len = Math.hypot(dx, dy) || 1;
+          const x1 = from.cx + (dx / len) * 21;
+          const y1 = from.cy + (dy / len) * 21;
+          const x2 = to.cx - (dx / len) * 22;
+          const y2 = to.cy - (dy / len) * 22;
+          const line = el(
+            'line',
+            {
+              x1,
+              y1,
+              x2,
+              y2,
+              stroke: TOKENS.colors.dependency,
+              'stroke-width': 2.1,
+              'stroke-dasharray': '5 3',
+              'marker-end': 'url(#dep-arrow)',
+              opacity: 0
+            },
+            arrowLayer
+          );
+          return { toStart: to.task.start, line, x1, y1, x2, y2 };
+        })
+        .filter(Boolean);
+
+      // ==================== 下半部左栏：Stage 0 物理激活槽位 (8 × A/8 = 1.0 A) ====================
+      const panelY = 434;
+      const panelH = 302;
+
+      el(
+        'rect',
+        {
+          x: 46,
+          y: panelY,
+          width: 734,
+          height: panelH,
+          rx: 8,
+          fill: TOKENS.colors.surfaceMuted,
+          stroke: TOKENS.colors.borderSubtle,
+          'stroke-width': 1.4
+        },
+        svg
+      );
+
+      const leftTitle = el(
+        'text',
+        {
+          x: 70,
+          y: panelY + 38,
+          'font-size': 22,
+          'font-weight': 700,
+          fill: TOKENS.colors.inkDark
+        },
+        svg
+      );
+      leftTitle.textContent = 'Stage 0 激活值驻留槽（每格 = A / 8）';
+
+      const liveBadge = el(
+        'text',
+        {
+          x: 756,
+          y: panelY + 38,
+          'text-anchor': 'end',
+          'font-size': 21,
+          'font-weight': 700,
+          fill: TOKENS.colors.activation
+        },
+        svg
+      );
+
+      const slotStartX = 70;
+      const memSlotW = 79;
+      const memSlotGap = 7;
+      const memSlotY = panelY + 64;
+      const memSlotH = 92;
+
+      // 框出右侧 3 格“省下的 3/8 A”区域（对比 1F1B / TeraPipe 8/8 A = 1.0 A）
+      const savedX = slotStartX + 5 * (memSlotW + memSlotGap) - 3;
+      const savedW = 3 * memSlotW + 2 * memSlotGap + 6;
+      el(
+        'rect',
+        {
+          x: savedX,
+          y: memSlotY - 8,
+          width: savedW,
+          height: memSlotH + 16,
+          rx: 6,
+          fill: '#ECFDF5',
+          stroke: TOKENS.colors.positive,
+          'stroke-width': 1.6,
+          'stroke-dasharray': '6 4'
+        },
+        svg
+      );
+      const savedLbl = el(
+        'text',
+        {
+          x: savedX + savedW / 2,
+          y: memSlotY + memSlotH + 34,
+          'text-anchor': 'middle',
+          'font-size': 16.5,
+          'font-weight': 700,
+          fill: TOKENS.colors.positive
+        },
+        svg
+      );
+      savedLbl.textContent = '省下 3/8 A（永不触及）';
+
+      const svppSpanW = 5 * memSlotW + 4 * memSlotGap;
+      const svppBracketLbl = el(
+        'text',
+        {
+          x: slotStartX + svppSpanW / 2,
+          y: memSlotY + memSlotH + 34,
+          'text-anchor': 'middle',
+          'font-size': 16.5,
+          'font-weight': 700,
+          fill: TOKENS.colors.activation
+        },
+        svg
+      );
+      svppBracketLbl.textContent = 'SVPP 峰值上限 = 5A / 8 (f = 5)';
+
+      const memSlotViews = [];
+      for (let i = 0; i < 8; i++) {
+        const sx = slotStartX + i * (memSlotW + memSlotGap);
+        el(
+          'rect',
+          {
+            x: sx,
+            y: memSlotY,
+            width: memSlotW,
+            height: memSlotH,
+            rx: 4,
+            fill: '#FFFFFF',
+            stroke: i < 5 ? TOKENS.colors.border : '#A7F3D0',
+            'stroke-width': 1.4
+          },
+          svg
+        );
+        const fillRect = el(
+          'rect',
+          {
+            x: sx,
+            y: memSlotY,
+            width: memSlotW,
+            height: memSlotH,
+            rx: 4,
+            fill: TOKENS.colors.activation,
+            stroke: TOKENS.colors.gridLine,
+            'stroke-width': 1.5,
+            opacity: 0
+          },
+          svg
+        );
+        const slotTxt = el(
+          'text',
+          {
+            x: sx + memSlotW / 2,
+            y: memSlotY + 42,
+            'text-anchor': 'middle',
+            'font-size': 18,
+            'font-weight': 700,
+            fill: '#FFFFFF',
+            opacity: 0
+          },
+          svg
+        );
+        const subTxt = el(
+          'text',
+          {
+            x: sx + memSlotW / 2,
+            y: memSlotY + 69,
+            'text-anchor': 'middle',
+            'font-size': 14.5,
+            'font-weight': 600,
+            fill: '#F3EFFE',
+            opacity: 0
+          },
+          svg
+        );
+        memSlotViews.push({ fillRect, slotTxt, subTxt });
+      }
+
+      const memSummaryTxt = el(
+        'text',
+        {
+          x: 70,
+          y: panelY + 236,
+          'font-size': 18.5,
+          'font-weight': 600,
+          fill: TOKENS.colors.inkDark
+        },
+        svg
+      );
+      const memSubNoteTxt = el(
+        'text',
+        {
+          x: 70,
+          y: panelY + 268,
+          'font-size': 17,
+          'font-weight': 500,
+          fill: TOKENS.colors.inkMuted
+        },
+        svg
+      );
+      memSubNoteTxt.textContent = '对比同配置 (p=4, n=4)：1F1B 与 TeraPipe 峰值均为 8/8 A = 1.0 A，SVPP 降低 37.5%';
+
+      // ==================== 下半部右栏：Stage 0 激活显存实时锯齿曲线 ====================
+      const chartCardX = 804;
+      const chartCardW = 750;
+      el(
+        'rect',
+        {
+          x: chartCardX,
+          y: panelY,
+          width: chartCardW,
+          height: panelH,
+          rx: 8,
+          fill: TOKENS.colors.surfaceMuted,
+          stroke: TOKENS.colors.borderSubtle,
+          'stroke-width': 1.4
+        },
+        svg
+      );
+
+      const rightTitle = el(
+        'text',
+        {
+          x: chartCardX + 24,
+          y: panelY + 38,
+          'font-size': 22,
+          'font-weight': 700,
+          fill: TOKENS.colors.inkDark
+        },
+        svg
+      );
+      rightTitle.textContent = 'Stage 0 激活值占用随时间变化曲线';
+
+      const plotX = chartCardX + 76;
+      const plotY = panelY + 68;
+      const plotW = 636;
+      const plotH = 184;
+
+      // 背景区与坐标网格
+      el('rect', { x: plotX, y: plotY, width: plotW, height: plotH, fill: '#FFFFFF', stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+
+      for (const u of [0, 2, 4, 5, 8]) {
+        const py = plotY + plotH - (u / 8) * plotH;
+        const isPeak = u === 5;
+        const isBase = u === 8;
+        el(
+          'line',
+          {
+            x1: plotX,
+            y1: py,
+            x2: plotX + plotW,
+            y2: py,
+            stroke: isBase ? TOKENS.colors.highlight : isPeak ? TOKENS.colors.activation : TOKENS.colors.borderSubtle,
+            'stroke-width': isBase || isPeak ? 1.8 : 1,
+            'stroke-dasharray': isBase || isPeak ? '6 4' : null
+          },
+          svg
+        );
+        const yLbl = el(
+          'text',
+          {
+            x: plotX - 10,
+            y: py + 5,
+            'text-anchor': 'end',
+            'font-size': isPeak || isBase ? 15.5 : 14,
+            'font-weight': isPeak || isBase ? 700 : 500,
+            fill: isBase ? TOKENS.colors.highlight : isPeak ? TOKENS.colors.activation : TOKENS.colors.inkMuted
+          },
+          svg
+        );
+        yLbl.textContent = u === 8 ? '1.0A' : u === 0 ? '0' : `${u}A/8`;
+      }
+
+      const baseCeilTxt = el(
+        'text',
+        {
+          x: plotX + plotW - 8,
+          y: plotY + 18,
+          'text-anchor': 'end',
+          'font-size': 15,
+          'font-weight': 700,
+          fill: TOKENS.colors.highlight
+        },
+        svg
+      );
+      baseCeilTxt.textContent = '1F1B / TeraPipe 峰值 = 1.0 A';
+
+      const svppCeilY = plotY + plotH - (5 / 8) * plotH;
+      const svppCeilTxt = el(
+        'text',
+        {
+          x: plotX + plotW - 8,
+          y: svppCeilY - 7,
+          'text-anchor': 'end',
+          'font-size': 15,
+          'font-weight': 700,
+          fill: TOKENS.colors.activation
+        },
+        svg
+      );
+      svppCeilTxt.textContent = 'SVPP 稳态锯齿上限 = 5A / 8';
+
+      for (const txTick of [0, 5, 8, 14, 22]) {
+        const px = plotX + (txTick / SLOTS) * plotW;
+        const xLbl = el(
+          'text',
+          {
+            x: px,
+            y: plotY + plotH + 22,
+            'text-anchor': 'middle',
+            'font-size': 14,
+            'font-weight': txTick === 8 ? 700 : 500,
+            fill: txTick === 8 ? TOKENS.colors.highlight : TOKENS.colors.inkMuted
+          },
+          svg
+        );
+        xLbl.textContent = `t=${txTick}`;
+      }
+
+      const areaPath = el('path', { fill: TOKENS.colors.activationSoft, opacity: 0.85 }, svg);
+      const curvePath = el(
+        'path',
+        {
+          fill: 'none',
+          stroke: TOKENS.colors.activation,
+          'stroke-width': 3.2,
+          'stroke-linejoin': 'round',
+          'stroke-linecap': 'round'
+        },
+        svg
+      );
+      const cursorDot = el(
+        'circle',
+        {
+          cx: plotX,
+          cy: plotY + plotH,
+          r: 6,
+          fill: TOKENS.colors.activation,
+          stroke: '#FFFFFF',
+          'stroke-width': 2
+        },
+        svg
+      );
+
+      // 预排 Stage 0 任务事件用于精确追踪每个驻留激活块 (m, s)
+      const stage0Tasks = tasks.filter((t) => t.stage === 0).sort((a, b) => a.start - b.start);
+
+      function getLiveStage0Set(logicalT) {
+        const live = new Map();
+        for (const t of stage0Tasks) {
+          const key = `m${t.microBatch}·s${t.slice}`;
+          if (t.kind === 'F' && logicalT >= t.start + 0.42) {
+            live.set(key, { microBatch: t.microBatch, slice: t.slice, key });
+          } else if (t.kind === 'B' && logicalT >= t.start + 0.82) {
+            live.delete(key);
+          }
+        }
+        return [...live.values()];
+      }
+
+      function buildCurveGeometry(maxT) {
+        const samples = [];
+        const step = 0.2;
+        for (let t = 0; t <= maxT + 1e-6; t += step) {
+          const clamped = Math.min(maxT, t);
+          const cnt = getLiveStage0Set(clamped).length;
+          samples.push({
+            x: plotX + (clamped / SLOTS) * plotW,
+            y: plotY + plotH - (cnt / 8) * plotH,
+            cnt
+          });
+        }
+        const finalCnt = getLiveStage0Set(maxT).length;
+        const endPt = {
+          x: plotX + (maxT / SLOTS) * plotW,
+          y: plotY + plotH - (finalCnt / 8) * plotH,
+          cnt: finalCnt
+        };
+        samples.push(endPt);
+
+        const lineD = samples
+          .map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+          .join(' ');
+        const baseY = (plotY + plotH).toFixed(1);
+        const areaD = `${lineD} L ${endPt.x.toFixed(1)} ${baseY} L ${plotX.toFixed(1)} ${baseY} Z`;
+        return { lineD, areaD, endPt };
+      }
+
+      // ==================== 确定性帧渲染入口 ====================
+      await initAnimation({
+        width: WIDTH,
+        height: HEIGHT,
+        durationSeconds: DURATION,
+        fps: 30,
+        renderAt(seconds) {
+          const logicalT = mapSecondsToLogicalT(seconds);
+
+          // 1. 更新流水线任务块与活跃边框
+          for (const item of renderedTasks) {
+            const { task, g, activeRect } = item;
+            const elapsed = logicalT - task.start;
+            if (elapsed < 0) {
+              g.setAttribute('opacity', '0');
+              activeRect.setAttribute('opacity', '0');
+            } else {
+              const p = easeOutCubic(elapsed / 0.55);
+              const shiftX = (1 - p) * (task.kind === 'F' ? -5 : 5);
+              g.setAttribute('opacity', p.toFixed(3));
+              g.setAttribute('transform', `translate(${shiftX.toFixed(2)}, 0)`);
+
+              const isRunning = logicalT >= task.start && logicalT < task.start + task.duration && logicalT < SLOTS - 0.02;
+              activeRect.setAttribute('opacity', isRunning ? '1' : '0');
+            }
+          }
+
+          // 2. 更新依赖虚线箭头
+          for (const edge of renderedArrows) {
+            const elapsed = logicalT - edge.toStart;
+            if (elapsed <= 0) {
+              edge.line.setAttribute('opacity', '0');
+            } else {
+              const p = easeOutCubic(elapsed / 0.45);
+              const cx2 = edge.x1 + (edge.x2 - edge.x1) * p;
+              const cy2 = edge.y1 + (edge.y2 - edge.y1) * p;
+              edge.line.setAttribute('x2', cx2.toFixed(1));
+              edge.line.setAttribute('y2', cy2.toFixed(1));
+              edge.line.setAttribute('opacity', (p * 0.92).toFixed(3));
+            }
+          }
+
+          // 3. 顶部首次反向标注
+          const bwdAlpha = easeOutCubic((logicalT - 7.7) / 0.6);
+          calloutFirstBwd.setAttribute('opacity', bwdAlpha.toFixed(3));
+
+          // 4. 更新左栏 Stage 0 驻留激活块（显示具体样本与切片身份）
+          const liveItems = getLiveStage0Set(logicalT);
+          const highWater = logicalT >= 7.42 ? 5 : liveItems.length;
+
+          memSlotViews.forEach((view, idx) => {
+            if (idx < liveItems.length) {
+              const info = liveItems[idx];
+              view.fillRect.setAttribute('fill', TOKENS.colors.activation);
+              view.fillRect.setAttribute('opacity', '1');
+              view.slotTxt.textContent = `m${info.microBatch}·s${info.slice}`;
+              view.slotTxt.setAttribute('opacity', '1');
+              view.subTxt.textContent = '驻留中';
+              view.subTxt.setAttribute('opacity', '1');
+            } else if (idx < highWater) {
+              view.fillRect.setAttribute('fill', '#DDD4F6');
+              view.fillRect.setAttribute('opacity', '1');
+              view.slotTxt.textContent = '已释放';
+              view.slotTxt.setAttribute('fill', TOKENS.colors.inkDark);
+              view.slotTxt.setAttribute('opacity', '0.75');
+              view.subTxt.setAttribute('opacity', '0');
+            } else {
+              view.fillRect.setAttribute('opacity', '0');
+              view.slotTxt.setAttribute('opacity', '0');
+              view.subTxt.setAttribute('opacity', '0');
+            }
+            if (idx < liveItems.length) {
+              view.slotTxt.setAttribute('fill', '#FFFFFF');
+            }
+          });
+
+          liveBadge.textContent = `当前：${liveItems.length}/8 A   ·   峰值：${highWater}/8 A`;
+
+          if (logicalT < 7.4) {
+            memSummaryTxt.textContent = `前向暖机阶段：Stage 0 依次放入切片激活值（当前 ${liveItems.length} × A/8）`;
+          } else if (logicalT < 14.8) {
+            memSummaryTxt.textContent = '稳态交错阶段：每完成 1 个反向释放 A/8，预留气泡紧接填入新前向，稳锁 5A/8';
+          } else {
+            memSummaryTxt.textContent = '排空收尾阶段：全部前向结束，反向依次回传并清空全部驻留激活值';
+          }
+
+          // 5. 更新右栏实时锯齿演化曲线
+          const { lineD, areaD, endPt } = buildCurveGeometry(logicalT);
+          curvePath.setAttribute('d', lineD);
+          areaPath.setAttribute('d', areaD);
+          cursorDot.setAttribute('cx', endPt.x.toFixed(1));
+          cursorDot.setAttribute('cy', endPt.y.toFixed(1));
+        }
+      });
+    </script>
+  </body>
+</html>
