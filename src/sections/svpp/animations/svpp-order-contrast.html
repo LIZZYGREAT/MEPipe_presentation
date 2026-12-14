@@ -353,8 +353,8 @@
         } else if (lt < 14.0) {
           sumBadge.setAttribute('fill', TOKENS.colors.positive);
           sumBadgeTxt.textContent = '状态 2 · t = 8..13';
-          sumHeadline.textContent = 'SVPP 在 Stage 0 启动首次反向并释放激活块，而 TeraPipe 尚未释放';
-          sumSub.textContent = 'SVPP 在反向释放激活块后才继续安排新的前向任务，驻留始终不超过 5 块；TeraPipe 已积压全部 8 块。';
+          sumHeadline.textContent = 'SVPP 在 Stage 0 于 t=8 启动首次反向、t=9 完工释放，TeraPipe 尚未释放';
+          sumSub.textContent = '达到 5 块预算上限后等待反向释放再安排新前向，驻留始终不超过 5 块；TeraPipe 已积压全部 8 块。';
         } else {
           sumBadge.setAttribute('fill', TOKENS.colors.accent);
           sumBadgeTxt.textContent = '状态 3 · 完整结果';

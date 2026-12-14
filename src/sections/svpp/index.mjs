@@ -1,13 +1,13 @@
 import { addSvppSlides } from './slides.mjs';
 
 /**
- * 板块 02：SVPP 切片级流水线调度（汇报者 A，6 页共 125s，1 段核心对比动画）
+ * 板块 02：SVPP 切片级流水线调度（汇报者 A，7 页共 126s，1 段核心对比动画）
  */
 export default {
   id: 'svpp',
   title: 'SVPP 切片级调度',
   speaker: 'A',
-  targetSeconds: 125,
+  targetSeconds: 126,
   animations: [
     {
       id: 'svpp-fig4a-contrast',
