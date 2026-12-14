@@ -223,7 +223,7 @@ async function main() {
   console.log('------------------------------------------------------------');
   console.log(`  Output : ${path.relative(REPO_ROOT, outFile)}`);
   console.log(`  Slides : ${totalPages}`);
-  console.log(`  Budget : ${totalSeconds}s / 360s target (420s hard limit)`);
+  console.log(`  Budget : ${totalSeconds}s / 385s target (420s hard limit)`);
 }
 
 main().catch((err) => {

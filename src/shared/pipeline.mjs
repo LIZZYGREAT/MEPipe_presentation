@@ -926,3 +926,515 @@ export function createPaperPipelineScene(svg, config) {
     updateAt
   };
 }
+
+/**
+ * 面向正式动画场景的完整语义与事件流验证器（参考修订方案 §9.2）：
+ * - 独立推导 F/B/W 必须满足的跨阶段、VPP 回环、同层切片及本地队列依赖（不只信任 dependsOn）
+ * - 追踪每个数据对象的精确生命周期（激活值 F->B，以及延迟 W 所需的 X/G 直到最后消费者完成才释放）
+ * - 追踪各 Worker 本地 W-GEMM 队列的入队/出队与归属，拒绝跨卡执行、未就绪提前执行或过早释放
+ * - 返回按时间排序的状态快照与 traceAt(t) 查询函数，供动画与校验共用同一数据源
+ */
+export function validateSceneSchedule(config, tasks, scope = { mode: 'complete_iteration' }) {
+  const {
+    p = 4,
+    n = 4,
+    s = 1,
+    v = 1,
+    splitWeightGrad = false,
+    requireAllMicroBatchForwardBeforeBackward = true
+  } = config || {};
+
+  const mode = scope?.mode || 'complete_iteration';
+  const externalReady = new Set(scope?.externalReadyTasks || []);
+  const externalLiveData = scope?.externalLiveData || [];
+  const totalChunks = p * v;
+  const EPS = 1e-6;
+  const errors = [];
+
+  if (!Array.isArray(tasks)) {
+    return { ok: false, errors: ['tasks must be an array'], snapshots: [], peakByStage: [], maxQueueByStage: [] };
+  }
+
+  const VALID_EXT_KINDS = new Set(['F', 'B', 'W', 'SYNC', 'UPDATE']);
+  const byId = new Map();
+  const byStage = Array.from({ length: p }, () => []);
+  const fMap = new Map();
+  const bMap = new Map();
+  const wByOwnerB = new Map();
+
+  const keyMSC = (m, sl, c) => `${m}:${sl}:${c}`;
+
+  // 1. 基础字段、ID 唯一性及 Stage/Chunk 映射校验
+  for (let i = 0; i < tasks.length; i++) {
+    const t = tasks[i];
+    if (!t || typeof t !== 'object') {
+      errors.push(`tasks[${i}] must be an object`);
+      continue;
+    }
+    if (!t.id || typeof t.id !== 'string') {
+      errors.push(`tasks[${i}] missing string id`);
+      continue;
+    }
+    if (byId.has(t.id)) {
+      errors.push(`Duplicate task id: ${t.id}`);
+    } else {
+      byId.set(t.id, t);
+    }
+    if (!VALID_EXT_KINDS.has(t.kind)) {
+      errors.push(`Task ${t.id} has invalid kind "${t.kind}"`);
+    }
+    if (!Number.isInteger(t.stage) || t.stage < 0 || t.stage >= p) {
+      errors.push(`Task ${t.id} has invalid stage ${t.stage} (expected 0..${p - 1})`);
+    } else {
+      byStage[t.stage].push(t);
+    }
+    if (typeof t.start !== 'number' || Number.isNaN(t.start) || t.start < 0) {
+      errors.push(`Task ${t.id} has invalid start ${t.start}`);
+    }
+    if (typeof t.duration !== 'number' || Number.isNaN(t.duration) || t.duration <= 0) {
+      errors.push(`Task ${t.id} has invalid duration ${t.duration}`);
+    }
+    if (!Array.isArray(t.dependsOn)) {
+      errors.push(`Task ${t.id} missing dependsOn array`);
+    }
+
+    if (t.kind === 'F' || t.kind === 'B') {
+      const sl = t.slice ?? 0;
+      const chunk = t.chunk ?? t.stage;
+      if (chunk % p !== t.stage) {
+        errors.push(`Task ${t.id} stage/chunk mismatch: chunk ${chunk} should map to stage ${chunk % p}, got ${t.stage}`);
+      }
+      if (!Number.isInteger(t.microBatch) || t.microBatch < 0 || t.microBatch >= n) {
+        errors.push(`Task ${t.id} microBatch ${t.microBatch} out of range 0..${n - 1}`);
+      }
+      if (!Number.isInteger(sl) || sl < 0 || sl >= s) {
+        errors.push(`Task ${t.id} slice ${sl} out of range 0..${s - 1}`);
+      }
+      if (!Number.isInteger(chunk) || chunk < 0 || chunk >= totalChunks) {
+        errors.push(`Task ${t.id} chunk ${chunk} out of range 0..${totalChunks - 1}`);
+      }
+      const k = keyMSC(t.microBatch, sl, chunk);
+      const targetMap = t.kind === 'F' ? fMap : bMap;
+      if (targetMap.has(k)) {
+        errors.push(`Duplicate ${t.kind} task for (m=${t.microBatch}, s=${sl}, c=${chunk}): ${t.id}`);
+      } else {
+        targetMap.set(k, t);
+      }
+    }
+  }
+
+  // 关联 W 与其所属 B 任务
+  for (const t of tasks) {
+    if (!t || t.kind !== 'W') continue;
+    let ownerB = t.ownerBId ? byId.get(t.ownerBId) : null;
+    if (!ownerB && t.microBatch !== undefined && t.chunk !== undefined) {
+      ownerB = bMap.get(keyMSC(t.microBatch, t.slice ?? 0, t.chunk));
+    }
+    if (!ownerB && !externalReady.has(t.ownerBId)) {
+      errors.push(`W task ${t.id} missing valid ownerB (${t.ownerBId || 'unspecified'})`);
+    } else if (ownerB) {
+      if (ownerB.stage !== t.stage) {
+        errors.push(
+          `Cross-worker W dequeue violation: ${t.id} runs on stage ${t.stage}, but owner ${ownerB.id} belongs to stage ${ownerB.stage}`
+        );
+      }
+      if (!wByOwnerB.has(ownerB.id)) wByOwnerB.set(ownerB.id, []);
+      wByOwnerB.get(ownerB.id).push(t);
+    }
+  }
+
+  // 2. 完整迭代的任务覆盖度检查
+  if (mode === 'complete_iteration') {
+    for (let m = 0; m < n; m++) {
+      for (let sl = 0; sl < s; sl++) {
+        for (let c = 0; c < totalChunks; c++) {
+          const k = keyMSC(m, sl, c);
+          if (!fMap.has(k)) {
+            errors.push(`Missing F task for (m=${m}, s=${sl}, c=${c})`);
+          }
+          if (!bMap.has(k)) {
+            errors.push(`Missing B task for (m=${m}, s=${sl}, c=${c})`);
+          } else if (splitWeightGrad) {
+            const bTask = bMap.get(k);
+            const ws = wByOwnerB.get(bTask.id) || [];
+            if (ws.length === 0) {
+              errors.push(`Missing W task(s) for B ${bTask.id}`);
+            } else if (scope?.expectedWPerB && ws.length !== scope.expectedWPerB) {
+              errors.push(`B ${bTask.id} expected ${scope.expectedWPerB} W tasks, got ${ws.length}`);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 3. 同一物理 GPU 时间无重叠检查（SYNC/UPDATE 如标注同阶段也检查）
+  for (let st = 0; st < p; st++) {
+    const sorted = [...byStage[st]].sort((a, b) => a.start - b.start || a.duration - b.duration);
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const curr = sorted[i];
+      if (prev.start + prev.duration > curr.start + EPS) {
+        errors.push(
+          `Stage ${st} overlap: ${prev.id} [${prev.start}, ${prev.start + prev.duration}] vs ${curr.id} [${curr.start}, ${curr.start + curr.duration}]`
+        );
+      }
+    }
+  }
+
+  // 4. 独立构造语义依赖并校验所有显式与隐式依赖边
+  const checkEdge = (dep, target, reason) => {
+    if (!dep || !target) return;
+    if (dep.start + dep.duration > target.start + EPS) {
+      errors.push(
+        `Dependency violation (${reason}): ${dep.id} ends at ${(dep.start + dep.duration).toFixed(3)}, after ${target.id} starts at ${target.start.toFixed(3)}`
+      );
+    }
+  };
+
+  for (const t of tasks) {
+    if (!t || !Array.isArray(t.dependsOn)) continue;
+    for (const depId of t.dependsOn) {
+      if (externalReady.has(depId)) continue;
+      const dep = byId.get(depId);
+      if (!dep) {
+        errors.push(`Task ${t.id} depends on unknown task ${depId}`);
+      } else {
+        checkEdge(dep, t, 'explicit dependsOn');
+      }
+    }
+  }
+
+  for (const [k, fTask] of fMap.entries()) {
+    const m = fTask.microBatch;
+    const sl = fTask.slice ?? 0;
+    const c = fTask.chunk ?? fTask.stage;
+    if (c > 0) {
+      const prevChunkF = fMap.get(keyMSC(m, sl, c - 1));
+      if (prevChunkF) checkEdge(prevChunkF, fTask, 'cross-chunk F');
+    }
+    if (sl > 0) {
+      const prevSliceF = fMap.get(keyMSC(m, sl - 1, c));
+      if (prevSliceF) checkEdge(prevSliceF, fTask, 'same-chunk causal K/V F');
+    }
+  }
+
+  for (const [k, bTask] of bMap.entries()) {
+    const m = bTask.microBatch;
+    const sl = bTask.slice ?? 0;
+    const c = bTask.chunk ?? bTask.stage;
+    const ownF = fMap.get(keyMSC(m, sl, c));
+    if (ownF) checkEdge(ownF, bTask, 'F before matching B');
+
+    if (requireAllMicroBatchForwardBeforeBackward && c === totalChunks - 1 && sl === s - 1) {
+      for (let checkSl = 0; checkSl < s; checkSl++) {
+        for (let checkC = 0; checkC < totalChunks; checkC++) {
+          const mf = fMap.get(keyMSC(m, checkSl, checkC));
+          if (mf) checkEdge(mf, bTask, 'all-slice micro-batch F before first B');
+        }
+      }
+    }
+    if (c < totalChunks - 1) {
+      const nextChunkB = bMap.get(keyMSC(m, sl, c + 1));
+      if (nextChunkB) checkEdge(nextChunkB, bTask, 'cross-chunk reverse B');
+    }
+    if (sl < s - 1) {
+      const nextSliceB = bMap.get(keyMSC(m, sl + 1, c));
+      if (nextSliceB) checkEdge(nextSliceB, bTask, 'same-chunk reverse slice K/V grad B');
+    }
+  }
+
+  // 5. 离散时间事件模拟：验证数据生命周期（不掩盖重复释放/提前释放）与本地 W 队列
+  // 同一时间点事件优先级：0=COMPLETE(释放/产出), 1=ENQUEUE(W就绪入队), 2=START(检查数据与出队)
+  const events = [];
+  const dataSpec = new Map(); // dataId -> { id, stage, label, consumers: Set<taskId> }
+
+  for (const ext of externalLiveData) {
+    dataSpec.set(ext.id, {
+      id: ext.id,
+      stage: ext.stage,
+      label: ext.label || ext.id,
+      kind: ext.kind || 'activation',
+      consumers: new Set(ext.consumers || [])
+    });
+  }
+
+  for (const fTask of fMap.values()) {
+    const sl = fTask.slice ?? 0;
+    const c = fTask.chunk ?? fTask.stage;
+    const dataId = `act:m${fTask.microBatch}-s${sl}-c${c}`;
+    const consumers = new Set();
+    const matchB = bMap.get(keyMSC(fTask.microBatch, sl, c));
+    if (matchB) {
+      consumers.add(matchB.id);
+      if (splitWeightGrad) {
+        const ws = wByOwnerB.get(matchB.id) || [];
+        for (const w of ws) consumers.add(w.id);
+      }
+    }
+    dataSpec.set(dataId, {
+      id: dataId,
+      stage: fTask.stage,
+      label: `Act m${fTask.microBatch}·s${sl}`,
+      kind: 'activation',
+      consumers
+    });
+  }
+
+  for (const bTask of bMap.values()) {
+    const ws = wByOwnerB.get(bTask.id) || [];
+    if (splitWeightGrad && ws.length > 0) {
+      const gradId = `grad:${bTask.id}`;
+      dataSpec.set(gradId, {
+        id: gradId,
+        stage: bTask.stage,
+        label: `X,G(${bTask.id})`,
+        kind: 'wg-retained',
+        consumers: new Set(ws.map((w) => w.id))
+      });
+    }
+  }
+
+  for (const t of tasks) {
+    if (!t || typeof t.start !== 'number' || typeof t.duration !== 'number') continue;
+    events.push({ time: t.start, priority: 2, type: 'START', task: t });
+    events.push({ time: t.start + t.duration, priority: 0, type: 'COMPLETE', task: t });
+
+    if (t.kind === 'W') {
+      const ownerB = t.ownerBId ? byId.get(t.ownerBId) : bMap.get(keyMSC(t.microBatch, t.slice ?? 0, t.chunk));
+      const readyAt =
+        t.readyAt !== undefined
+          ? t.readyAt
+          : ownerB
+            ? ownerB.start + ownerB.duration
+            : 0;
+      if (ownerB) {
+        if (readyAt < ownerB.start - EPS || readyAt > ownerB.start + ownerB.duration + EPS) {
+          errors.push(`W task ${t.id} readyAt=${readyAt} outside owner B ${ownerB.id} [${ownerB.start}, ${ownerB.start + ownerB.duration}]`);
+        }
+        if (t.start < readyAt - EPS) {
+          errors.push(`W task ${t.id} starts at ${t.start} before input/gradient is ready at ${readyAt}`);
+        }
+      }
+      events.push({ time: readyAt, priority: 1, type: 'ENQUEUE', task: t });
+    }
+  }
+
+  events.sort((a, b) => {
+    if (Math.abs(a.time - b.time) > EPS) return a.time - b.time;
+    return a.priority - b.priority;
+  });
+
+  const liveData = new Map();
+  for (const ext of externalLiveData) {
+    liveData.set(ext.id, { ...dataSpec.get(ext.id), consumersRemaining: new Set(dataSpec.get(ext.id).consumers) });
+  }
+  const workerQueues = Array.from({ length: p }, () => []);
+  const runningByStage = Array.from({ length: p }, () => null);
+  const completedTasks = new Set(externalReady);
+  const peakByStage = Array.from({ length: p }, () => 0);
+  const maxQueueByStage = Array.from({ length: p }, () => 0);
+  const snapshots = [];
+
+  const captureSnapshot = (time) => {
+    const liveByStage = Array.from({ length: p }, () => []);
+    for (const item of liveData.values()) {
+      if (item.stage >= 0 && item.stage < p) {
+        liveByStage[item.stage].push({ id: item.id, label: item.label, kind: item.kind });
+      }
+    }
+    const actCountByStage = liveByStage.map((arr) => arr.filter((d) => d.kind === 'activation').length);
+    const totalDataByStage = liveByStage.map((arr) => arr.length);
+    const queuesCopy = workerQueues.map((q) => [...q]);
+    for (let st = 0; st < p; st++) {
+      if (actCountByStage[st] > peakByStage[st]) peakByStage[st] = actCountByStage[st];
+      if (queuesCopy[st].length > maxQueueByStage[st]) maxQueueByStage[st] = queuesCopy[st].length;
+    }
+    const snap = {
+      time,
+      liveByStage,
+      actCountByStage,
+      totalDataByStage,
+      queuesByStage: queuesCopy,
+      runningByStage: [...runningByStage]
+    };
+    if (snapshots.length > 0 && Math.abs(snapshots[snapshots.length - 1].time - time) <= EPS) {
+      snapshots[snapshots.length - 1] = snap;
+    } else {
+      snapshots.push(snap);
+    }
+  };
+
+  captureSnapshot(0);
+
+  let idx = 0;
+  while (idx < events.length) {
+    const batchTime = events[idx].time;
+    while (idx < events.length && Math.abs(events[idx].time - batchTime) <= EPS) {
+      const ev = events[idx++];
+      const t = ev.task;
+
+      if (ev.type === 'COMPLETE') {
+        completedTasks.add(t.id);
+        if (t.stage >= 0 && t.stage < p && runningByStage[t.stage] === t.id) {
+          runningByStage[t.stage] = null;
+        }
+
+        if (t.kind === 'F') {
+          const sl = t.slice ?? 0;
+          const c = t.chunk ?? t.stage;
+          const dataId = `act:m${t.microBatch}-s${sl}-c${c}`;
+          const spec = dataSpec.get(dataId);
+          if (spec) {
+            liveData.set(dataId, { ...spec, consumersRemaining: new Set(spec.consumers) });
+          }
+        } else if (t.kind === 'B') {
+          const sl = t.slice ?? 0;
+          const c = t.chunk ?? t.stage;
+          const actId = `act:m${t.microBatch}-s${sl}-c${c}`;
+          const actEntry = liveData.get(actId);
+          if (actEntry) {
+            actEntry.consumersRemaining.delete(t.id);
+            // 仅当无剩余消费者时释放；若显式要求过早释放（反例测试），则在后续 W 启动时捕获错误
+            if (actEntry.consumersRemaining.size === 0 || t.forceReleaseActivation === true) {
+              liveData.delete(actId);
+            }
+          }
+          if (splitWeightGrad) {
+            const gradId = `grad:${t.id}`;
+            const gradSpec = dataSpec.get(gradId);
+            if (gradSpec && !liveData.has(gradId)) {
+              liveData.set(gradId, { ...gradSpec, consumersRemaining: new Set(gradSpec.consumers) });
+            }
+          }
+        } else if (t.kind === 'W') {
+          const ownerB = t.ownerBId ? byId.get(t.ownerBId) : bMap.get(keyMSC(t.microBatch, t.slice ?? 0, t.chunk));
+          if (ownerB) {
+            const sl = ownerB.slice ?? 0;
+            const c = ownerB.chunk ?? ownerB.stage;
+            const actId = `act:m${ownerB.microBatch}-s${sl}-c${c}`;
+            const actEntry = liveData.get(actId);
+            if (actEntry) {
+              actEntry.consumersRemaining.delete(t.id);
+              if (actEntry.consumersRemaining.size === 0) liveData.delete(actId);
+            }
+            const gradId = `grad:${ownerB.id}`;
+            const gradEntry = liveData.get(gradId);
+            if (gradEntry) {
+              gradEntry.consumersRemaining.delete(t.id);
+              if (gradEntry.consumersRemaining.size === 0) liveData.delete(gradId);
+            }
+          }
+          for (const relId of t.releasesData || []) {
+            const entry = liveData.get(relId);
+            if (entry) {
+              entry.consumersRemaining.delete(t.id);
+              if (entry.consumersRemaining.size === 0) liveData.delete(relId);
+            }
+          }
+        }
+      } else if (ev.type === 'ENQUEUE') {
+        if (t.stage >= 0 && t.stage < p) {
+          workerQueues[t.stage].push(t.id);
+        }
+        // 在 B 进行过程中即可产生对应 W 所需的 retained X/G（用于局部窗口准确建模）
+        if (t.producesData) {
+          for (const prod of t.producesData) {
+            if (!liveData.has(prod.id)) {
+              liveData.set(prod.id, {
+                id: prod.id,
+                stage: prod.stage ?? t.stage,
+                label: prod.label || prod.id,
+                kind: prod.kind || 'wg-retained',
+                consumersRemaining: new Set(prod.consumers || [t.id])
+              });
+            }
+          }
+        }
+      } else if (ev.type === 'START') {
+        if (t.stage >= 0 && t.stage < p) {
+          runningByStage[t.stage] = t.id;
+        }
+        if (t.kind === 'B') {
+          const sl = t.slice ?? 0;
+          const c = t.chunk ?? t.stage;
+          const actId = `act:m${t.microBatch}-s${sl}-c${c}`;
+          const ownF = fMap.get(keyMSC(t.microBatch, sl, c));
+          if (ownF && !liveData.has(actId)) {
+            errors.push(`Data lifecycle error: ${t.id} starts at ${t.start} but required activation ${actId} is not live`);
+          }
+        } else if (t.kind === 'W') {
+          const q = workerQueues[t.stage] || [];
+          const qIdx = q.indexOf(t.id);
+          if (qIdx === -1) {
+            errors.push(`Queue error: W task ${t.id} starts at ${t.start} on stage ${t.stage} without being enqueued locally`);
+          } else {
+            q.splice(qIdx, 1);
+          }
+          const ownerB = t.ownerBId ? byId.get(t.ownerBId) : bMap.get(keyMSC(t.microBatch, t.slice ?? 0, t.chunk));
+          if (ownerB) {
+            const sl = ownerB.slice ?? 0;
+            const c = ownerB.chunk ?? ownerB.stage;
+            const actId = `act:m${ownerB.microBatch}-s${sl}-c${c}`;
+            const ownF = fMap.get(keyMSC(ownerB.microBatch, sl, c));
+            if (ownF && !liveData.has(actId)) {
+              errors.push(`Premature release error: W task ${t.id} starts at ${t.start} after required activation ${actId} was released`);
+            }
+            const gradId = `grad:${ownerB.id}`;
+            if (splitWeightGrad && completedTasks.has(ownerB.id) && !liveData.has(gradId)) {
+              errors.push(`Premature release error: W task ${t.id} starts at ${t.start} after required gradient ${gradId} was released`);
+            }
+          }
+          for (const reqId of t.requiresData || []) {
+            if (!liveData.has(reqId)) {
+              errors.push(`Data lifecycle error: W task ${t.id} starts at ${t.start} without required live data ${reqId}`);
+            }
+          }
+        } else if (t.kind === 'SYNC') {
+          // 梯度同步前所有本地 W 必须已完成
+          const pendingW = tasks.filter((x) => x.kind === 'W' && x.stage === t.stage && !completedTasks.has(x.id));
+          if (pendingW.length > 0) {
+            errors.push(`SYNC ${t.id} starts before local W tasks complete: ${pendingW.map((x) => x.id).join(', ')}`);
+          }
+        } else if (t.kind === 'UPDATE') {
+          const pendingSync = tasks.filter((x) => x.kind === 'SYNC' && x.stage === t.stage && !completedTasks.has(x.id));
+          const pendingW = tasks.filter((x) => x.kind === 'W' && x.stage === t.stage && !completedTasks.has(x.id));
+          if (pendingSync.length > 0 || pendingW.length > 0) {
+            errors.push(`UPDATE ${t.id} starts before W/SYNC completes`);
+          }
+        }
+      }
+    }
+    captureSnapshot(batchTime);
+  }
+
+  // 6. 完整迭代收尾不变量校验
+  if (mode === 'complete_iteration') {
+    for (let st = 0; st < p; st++) {
+      if (workerQueues[st].length > 0) {
+        errors.push(`Complete iteration ended with non-empty W queue on stage ${st}: ${workerQueues[st].join(', ')}`);
+      }
+    }
+    if (liveData.size > 0) {
+      errors.push(`Complete iteration leaked live data: ${[...liveData.keys()].join(', ')}`);
+    }
+  }
+
+  const traceAt = (time) => {
+    let chosen = snapshots[0];
+    for (const snap of snapshots) {
+      if (snap.time <= time + EPS) chosen = snap;
+      else break;
+    }
+    return chosen;
+  };
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    snapshots,
+    peakByStage,
+    maxQueueByStage,
+    traceAt
+  };
+}

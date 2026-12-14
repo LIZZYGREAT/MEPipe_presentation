@@ -2,55 +2,387 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <title>MEPipe 细粒度权重梯度调度</title>
+    <title>细粒度权重梯度动态调度（2-Stage 局部教学示意）</title>
   </head>
   <body>
     <svg id="scene" xmlns="http://www.w3.org/2000/svg"></svg>
     <script type="module">
       import { initAnimation } from '../../../animation/runtime.mjs';
-      import { createPaperPipelineScene, validateSchedule } from '../../../shared/pipeline.mjs';
-      import { createDemoSchedule } from '../../../shared/example.mjs';
+      import { TOKENS, getTaskColor, getContrastInk } from '../../../theme/tokens.mjs';
+      import { createLocalWeightGradientScene } from '../../../shared/example.mjs';
+      import { validateSceneSchedule } from '../../../shared/pipeline.mjs';
 
+      const SVG_NS = 'http://www.w3.org/2000/svg';
       const WIDTH = 1600;
-      const HEIGHT = 820;
-      const DURATION = 14;
-      const demo = createDemoSchedule();
-      const check = validateSchedule(demo.tasks, { stages: demo.stages });
-      if (!check.ok) throw new Error(`Invalid demo schedule: ${check.errors.join('; ')}`);
+      const HEIGHT = 760;
+      const DURATION = 11.5;
 
-      const scene = createPaperPipelineScene(document.getElementById('scene'), {
-        width: WIDTH,
-        height: HEIGHT,
-        title: '细粒度权重梯度调度（p=4, n=4, s=2, v=1）',
-        subtitle: 'B 完成 → W 入队 → 空闲时段执行',
-        caption: '绿色 W 任务不阻塞输入梯度，队列在可用计算窗口中被逐步清空',
-        stages: demo.stages,
-        slots: demo.slots,
-        tasks: demo.tasks,
-        arrows: demo.arrows,
-        queue: demo.queue,
-        legendItems: ['bubble', 'forward', 'backward', 'weightGrad', 'dependency', 'activation'],
-        labelMode: 'explicit',
-        revealMode: 'step-fade',
-        fadeSpan: 0.6,
-        showPlayhead: true,
-        showActiveBorder: true,
-        showActivation: true,
-        activationStage: 0,
-        activationMaxSlots: 8,
-        activationUnitLabel: 'A/8',
-        gridRect: { x: 180, y: 205, w: 1350, h: 410 }
+      const sceneData = createLocalWeightGradientScene();
+      const sim = validateSceneSchedule(sceneData.config, sceneData.tasks, sceneData.scope);
+      if (!sim.ok) throw new Error(`Local WG scene invalid: ${sim.errors.join('; ')}`);
+
+      const MAX_T = sceneData.slots; // 11.6
+      const tasksById = new Map(sceneData.tasks.map((t) => [t.id, t]));
+
+      function el(tag, attrs = {}, parent = null) {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const [k, v] of Object.entries(attrs)) {
+          if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+        }
+        if (parent) parent.appendChild(node);
+        return node;
+      }
+
+      function clamp01(v) {
+        return Math.max(0, Math.min(1, v));
+      }
+
+      // 5 个教学状态的平滑分段时钟（在关键状态保留充足停顿）
+      // 0..1.8s: t=0..1.8 (B 执行，W1/W2/W3 入队)
+      // 1.8..2.6s: 停顿 t=1.85 (B 完成，发送输入梯度，X/G 保留)
+      // 2.6..4.8s: t=1.85..4.4 (等待空窗出队执行 W1, W2 并释放对应 X/G)
+      // 4.8..6.8s: t=4.4..6.1 (新 F 就绪，在 GEMM 完成边界切回 F)
+      // 6.8..8.2s: t=6.1..7.8 (执行 B(m0·s0)，W4/W5 入队)
+      // 8.2..10.3s: t=7.8..11.6 (尾部排空 W3/W4/W5 + 梯度同步)
+      // 10.3..11.5s: 完整终态定格
+      function mapSecToLogicalT(sec) {
+        if (sec <= 0) return 0;
+        if (sec < 1.8) return (sec / 1.8) * 1.85;
+        if (sec < 2.6) return 1.85;
+        if (sec < 4.8) return 1.85 + ((sec - 2.6) / 2.2) * 2.55;
+        if (sec < 6.8) return 4.4 + ((sec - 4.8) / 2.0) * 1.7;
+        if (sec < 8.2) return 6.1 + ((sec - 6.8) / 1.4) * 1.7;
+        if (sec < 10.3) return 7.8 + ((sec - 8.2) / 2.1) * (MAX_T - 7.8);
+        return MAX_T;
+      }
+
+      const svg = document.getElementById('scene');
+      svg.setAttribute('viewBox', `0 0 ${WIDTH} ${HEIGHT}`);
+      el('rect', { x: 0, y: 0, width: WIDTH, height: HEIGHT, fill: TOKENS.colors.bg }, svg);
+
+      const defs = el('defs', {}, svg);
+      const marker = el('marker', {
+        id: 'wg-arrow', viewBox: '0 0 10 10', refX: '8.5', refY: '5',
+        markerWidth: '7', markerHeight: '7', orient: 'auto-start-reverse'
+      }, defs);
+      el('path', { d: 'M 0 1.2 L 9 5 L 0 8.8 z', fill: TOKENS.colors.accent }, marker);
+
+      const syncPattern = el('pattern', { id: 'wg-sync-pat', width: 10, height: 10, patternUnits: 'userSpaceOnUse' }, defs);
+      el('rect', { width: 10, height: 10, fill: '#E2E8F0' }, syncPattern);
+      el('path', { d: 'M-2 2l4 -4 M0 10l10 -10 M8 12l4 -4', stroke: '#64748B', 'stroke-width': 1.8 }, syncPattern);
+
+      // 顶部图例与局部示意声明
+      function drawHeader() {
+        const g = el('g', {}, svg);
+        const y = 14;
+        const h = 24;
+        let cx = 42;
+        const items = [
+          { label: '空闲等待', fill: '#FFFFFF', w: 126 },
+          { label: '前向 F', fill: TOKENS.colors.forward, w: 112 },
+          { label: '关键反向 B (输入梯度)', fill: TOKENS.colors.backward, w: 238 },
+          { label: '权重梯度 W-GEMM', fill: TOKENS.colors.weightGrad, w: 206 },
+          { label: '待保留 X,G', fill: TOKENS.colors.activationSoft, stroke: TOKENS.colors.activation, w: 152 },
+          { label: '梯度同步', fill: 'url(#wg-sync-pat)', w: 120 }
+        ];
+        for (const it of items) {
+          el('rect', {
+            x: cx, y, width: 22, height: h, rx: 3,
+            fill: it.fill, stroke: it.stroke || TOKENS.colors.gridLine, 'stroke-width': 1.4
+          }, g);
+          el('text', { x: cx + 30, y: y + 18, 'font-size': 16, 'font-weight': 600, fill: TOKENS.colors.inkDark }, g).textContent = it.label;
+          cx += it.w;
+        }
+        el('rect', { x: 1068, y: 8, width: 490, height: 36, rx: 6, fill: TOKENS.colors.accentSoft, stroke: TOKENS.colors.border, 'stroke-width': 1.1 }, g);
+        el('text', { x: 1313, y: 32, 'text-anchor': 'middle', 'font-size': 15.5, 'font-weight': 700, fill: TOKENS.colors.accent }, g).textContent =
+          '局部教学示意：Stage 1 & Stage 2 局部时间窗口（非完整迭代）';
+      }
+      drawHeader();
+
+      // 主时间轴区域 (2 个 Stage)
+      const GRID_X = 144;
+      const GRID_Y = 82;
+      const GRID_W = 1410;
+      const ROW_H = 104;
+      const GRID_H = ROW_H * 2;
+      const UNIT_W = GRID_W / MAX_T;
+
+      // 背景行
+      const stageNames = sceneData.stageNames; // ['Stage 1', 'Stage 2']
+      for (let st = 0; st < 2; st++) {
+        const ry = GRID_Y + st * ROW_H;
+        el('rect', {
+          x: GRID_X, y: ry, width: GRID_W, height: ROW_H,
+          fill: st === 1 ? '#F8FAFC' : '#FFFFFF', stroke: TOKENS.colors.gridLine, 'stroke-width': 1.6
+        }, svg);
+        el('text', {
+          x: GRID_X - 16, y: ry + ROW_H / 2 - 4, 'text-anchor': 'end',
+          'font-size': 21, 'font-weight': 700, fill: st === 1 ? TOKENS.colors.accent : TOKENS.colors.inkDark
+        }, svg).textContent = stageNames[st];
+        el('text', {
+          x: GRID_X - 16, y: ry + ROW_H / 2 + 20, 'text-anchor': 'end',
+          'font-size': 13.5, 'font-weight': 500, fill: TOKENS.colors.inkMuted
+        }, svg).textContent = st === 1 ? '（观察对象）' : '（相邻阶段）';
+      }
+
+      // 垂直辅助网格与时间刻度
+      for (let t = 0; t <= 11; t++) {
+        const gx = GRID_X + t * UNIT_W;
+        el('line', { x1: gx, y1: GRID_Y, x2: gx, y2: GRID_Y + GRID_H, stroke: TOKENS.colors.borderSubtle, 'stroke-width': 1 }, svg);
+        el('text', { x: gx, y: GRID_Y + GRID_H + 24, 'text-anchor': 'middle', 'font-size': 14.5, 'font-weight': 600, fill: TOKENS.colors.inkMuted }, svg).textContent = `t=${t}`;
+      }
+
+      // 窗口背景高亮标注：等待空窗 (2.0..4.8) 与尾部排空窗 (8.0..10.7)
+      const waitZone = el('g', { opacity: 0 }, svg);
+      el('rect', {
+        x: GRID_X + 2.0 * UNIT_W, y: GRID_Y + ROW_H + 4, width: 2.8 * UNIT_W, height: ROW_H - 8,
+        fill: '#ECFDF5', stroke: TOKENS.colors.weightGrad, 'stroke-width': 1.5, 'stroke-dasharray': '5 3', rx: 5
+      }, waitZone);
+      el('text', {
+        x: GRID_X + 3.4 * UNIT_W, y: GRID_Y + ROW_H + 22, 'text-anchor': 'middle',
+        'font-size': 13.5, 'font-weight': 700, fill: TOKENS.colors.positive
+      }, waitZone).textContent = '跨阶段等待空窗：出队执行 W1、W2';
+
+      const boundaryTag = el('g', { opacity: 0 }, svg);
+      const bx48 = GRID_X + 4.8 * UNIT_W;
+      el('line', { x1: bx48, y1: GRID_Y - 12, x2: bx48, y2: GRID_Y + GRID_H + 6, stroke: TOKENS.colors.highlight, 'stroke-width': 2.2, 'stroke-dasharray': '5 3' }, boundaryTag);
+      el('rect', { x: bx48 - 140, y: GRID_Y - 30, width: 280, height: 22, rx: 4, fill: TOKENS.colors.highlight }, boundaryTag);
+      el('text', { x: bx48, y: GRID_Y - 14, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, fill: '#FFFFFF' }, boundaryTag).textContent =
+        'GEMM 完成边界切换 F（不抢占运行中 kernel）';
+
+      // 任务块绘制层
+      const taskLayer = el('g', {}, svg);
+      const taskNodes = sceneData.tasks.map((t) => {
+        const tx = GRID_X + t.start * UNIT_W + 2;
+        const ty = GRID_Y + t.stage * ROW_H + (t.stage === 1 ? 26 : 16);
+        const tw = t.duration * UNIT_W - 4;
+        const th = t.stage === 1 ? 66 : 72;
+
+        let fill = TOKENS.colors.forward;
+        if (t.kind === 'B') fill = TOKENS.colors.backward;
+        else if (t.kind === 'W') fill = TOKENS.colors.weightGrad;
+        else if (t.kind === 'SYNC') fill = 'url(#wg-sync-pat)';
+        const ink = t.kind === 'SYNC' ? TOKENS.colors.inkDark : getContrastInk(fill);
+
+        const g = el('g', { opacity: 0 }, taskLayer);
+        const rect = el('rect', {
+          x: tx, y: ty, width: tw, height: th, rx: 5,
+          fill, stroke: TOKENS.colors.gridLine, 'stroke-width': 1.5
+        }, g);
+        const lblEl = el('text', {
+          x: tx + tw / 2, y: ty + th / 2 + 6, 'text-anchor': 'middle',
+          'font-size': t.kind === 'W' ? 16 : 18, 'font-weight': 700, fill: ink
+        }, g);
+        if (t.kind === 'SYNC') {
+          lblEl.setAttribute('paint-order', 'stroke');
+          lblEl.setAttribute('stroke', '#FFFFFF');
+          lblEl.setAttribute('stroke-width', '4.5');
+        }
+        lblEl.textContent = t.label || t.id;
+
+        return { task: t, g, rect };
       });
 
-      await initAnimation({
+      // 关键跨阶段通信箭头
+      const commArrows = [
+        { fromT: 1.8, x1: GRID_X + 1.8 * UNIT_W, y1: GRID_Y + ROW_H + 26, x2: GRID_X + 2.0 * UNIT_W, y2: GRID_Y + 88, label: '传 ∂L/∂X' },
+        { fromT: 4.8, x1: GRID_X + 4.8 * UNIT_W, y1: GRID_Y + 88, x2: GRID_X + 4.9 * UNIT_W, y2: GRID_Y + ROW_H + 26, label: '传 F 输出' },
+        { fromT: 7.7, x1: GRID_X + 7.7 * UNIT_W, y1: GRID_Y + ROW_H + 26, x2: GRID_X + 7.9 * UNIT_W, y2: GRID_Y + 88, label: '传 ∂L/∂X' }
+      ].map((a) => {
+        const g = el('g', { opacity: 0 }, svg);
+        el('line', {
+          x1: a.x1, y1: a.y1, x2: a.x2, y2: a.y2,
+          stroke: TOKENS.colors.accent, 'stroke-width': 2.5, 'marker-end': 'url(#wg-arrow)'
+        }, g);
+        const cTxt = el('text', {
+          x: (a.x1 + a.x2) / 2 + 38, y: (a.y1 + a.y2) / 2 - 4, 'text-anchor': 'middle',
+          'font-size': 13.5, 'font-weight': 700, fill: TOKENS.colors.accent,
+          'paint-order': 'stroke', stroke: '#FFFFFF', 'stroke-width': 5
+        }, g);
+        cTxt.textContent = a.label;
+        return { ...a, g };
+      });
+
+      const playhead = el('line', {
+        x1: GRID_X, y1: GRID_Y - 6, x2: GRID_X, y2: GRID_Y + GRID_H + 6,
+        stroke: TOKENS.colors.accent, 'stroke-width': 2.5
+      }, svg);
+
+      // 中部左右两块实时状态面板：左=Stage 2 本地 W-GEMM 队列，右=Stage 2 需保留数据 (X, G)
+      const panelY = 336;
+      const panelH = 228;
+
+      // 左面板：Stage 2 本地待执行队列
+      el('rect', { x: 42, y: panelY, width: 742, height: panelH, rx: 10, fill: TOKENS.colors.surfaceMuted, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      el('text', { x: 66, y: panelY + 34, 'font-size': 20, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg).textContent = 'Stage 2 本地 W-GEMM 待执行队列';
+      const queueCountLbl = el('text', { x: 760, y: panelY + 34, 'text-anchor': 'end', 'font-size': 18, 'font-weight': 700, fill: TOKENS.colors.positive }, svg);
+      el('text', { x: 66, y: panelY + 60, 'font-size': 15, 'font-weight': 500, fill: TOKENS.colors.inkMuted }, svg).textContent =
+        '仅在本 GPU 本地入队与出队（不跨 GPU 迁移）；就绪后才可被调度执行';
+
+      const allWIds = ['st2-w1', 'st2-w2', 'st2-w3', 'st2-w4', 'st2-w5'];
+      const queueChips = allWIds.map((wid, i) => {
+        const cx = 66 + i * 138;
+        const cy = panelY + 86;
+        const g = el('g', {}, svg);
+        const box = el('rect', { x: cx, y: cy, width: 126, height: 82, rx: 7, fill: '#FFFFFF', stroke: TOKENS.colors.border, 'stroke-width': 1.4 }, g);
+        const title = el('text', { x: cx + 63, y: cy + 32, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, fill: TOKENS.colors.inkDark }, g);
+        title.textContent = tasksById.get(wid).label;
+        const stateTxt = el('text', { x: cx + 63, y: cy + 62, 'text-anchor': 'middle', 'font-size': 14.5, 'font-weight': 600, fill: TOKENS.colors.inkMuted }, g);
+        return { wid, box, title, stateTxt };
+      });
+      el('text', { x: 66, y: panelY + 202, 'font-size': 15, 'font-weight': 600, fill: TOKENS.colors.ink }, svg).textContent =
+        '状态含义：白框=未就绪   绿框=在本地队列等待   深绿=正在执行   灰勾=已完成并累积梯度';
+
+      // 右面板：Stage 2 需保留数据生命周期（明确打破“B 完成即全部释放”的误解）
+      el('rect', { x: 816, y: panelY, width: 742, height: panelH, rx: 10, fill: TOKENS.colors.surfaceMuted, stroke: TOKENS.colors.border, 'stroke-width': 1.2 }, svg);
+      el('text', { x: 840, y: panelY + 34, 'font-size': 20, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg).textContent = 'Stage 2 需保留数据（未完成 W 的 X 与 G）';
+      const memCountLbl = el('text', { x: 1534, y: panelY + 34, 'text-anchor': 'end', 'font-size': 18, 'font-weight': 700, fill: TOKENS.colors.activation }, svg);
+      el('text', { x: 840, y: panelY + 60, 'font-size': 15, 'font-weight': 500, fill: TOKENS.colors.inkMuted }, svg).textContent =
+        '延迟 W 会延长对应前向激活 X 与输出梯度 G 的驻留，直到该 W 执行完毕才可释放';
+
+      const dataIds = ['xg-w1', 'xg-w2', 'xg-w3', 'xg-w4', 'xg-w5'];
+      const dataChips = dataIds.map((did, i) => {
+        const cx = 840 + i * 138;
+        const cy = panelY + 86;
+        const g = el('g', {}, svg);
+        const box = el('rect', { x: cx, y: cy, width: 126, height: 82, rx: 7, fill: '#FFFFFF', stroke: TOKENS.colors.border, 'stroke-width': 1.4 }, g);
+        const title = el('text', { x: cx + 63, y: cy + 32, 'text-anchor': 'middle', 'font-size': 16.5, 'font-weight': 700, fill: TOKENS.colors.inkDark }, g);
+        title.textContent = `X,G (W${i + 1})`;
+        const stateTxt = el('text', { x: cx + 63, y: cy + 62, 'text-anchor': 'middle', 'font-size': 14.5, 'font-weight': 600, fill: TOKENS.colors.inkMuted }, g);
+        return { did, wid: allWIds[i], box, title, stateTxt };
+      });
+      el('text', { x: 840, y: panelY + 202, 'font-size': 15, 'font-weight': 600, fill: TOKENS.colors.activation }, svg).textContent =
+        '紫框 = 数据驻留显存中（不可释放）      虚线空框 = 对应 W 已完成，数据已释放';
+
+      // 底部 5 阶段同步解说栏
+      el('rect', { x: 42, y: 588, width: 1516, height: 148, rx: 10, fill: '#F3F7FC', stroke: TOKENS.colors.accent, 'stroke-width': 1.3 }, svg);
+      const stBadge = el('rect', { x: 68, y: 614, width: 196, height: 36, rx: 6, fill: TOKENS.colors.accent }, svg);
+      const stBadgeTxt = el('text', { x: 166, y: 638, 'text-anchor': 'middle', 'font-size': 16.5, 'font-weight': 700, fill: '#FFFFFF' }, svg);
+      const stHeadline = el('text', { x: 282, y: 640, 'font-size': 22.5, 'font-weight': 700, fill: TOKENS.colors.inkDark }, svg);
+      const stSub = el('text', { x: 68, y: 696, 'font-size': 18.5, 'font-weight': 500, fill: TOKENS.colors.ink }, svg);
+
+      function renderAt(sec) {
+        const lt = mapSecToLogicalT(sec);
+        playhead.setAttribute('x1', String(GRID_X + Math.min(MAX_T, lt) * UNIT_W));
+        playhead.setAttribute('x2', String(GRID_X + Math.min(MAX_T, lt) * UNIT_W));
+
+        waitZone.setAttribute('opacity', lt >= 2.0 ? clamp01((lt - 2.0) / 0.4).toFixed(3) : '0');
+        boundaryTag.setAttribute('opacity', lt >= 4.7 ? clamp01((lt - 4.7) / 0.35).toFixed(3) : '0');
+
+        for (const n of taskNodes) {
+          const vis = clamp01((lt - n.task.start) / 0.3);
+          n.g.setAttribute('opacity', vis.toFixed(3));
+          const running = lt >= n.task.start && lt < n.task.start + n.task.duration && lt < MAX_T;
+          n.rect.setAttribute('stroke-width', running ? '3.2' : '1.5');
+          n.rect.setAttribute('stroke', running ? TOKENS.colors.highlight : TOKENS.colors.gridLine);
+        }
+
+        for (const a of commArrows) {
+          a.g.setAttribute('opacity', lt >= a.fromT ? clamp01((lt - a.fromT) / 0.25).toFixed(3) : '0');
+        }
+
+        // 从经过验证的事件模拟器读取 Stage 2 (stage=1) 的实时队列与驻留数据
+        const snap = sim.traceAt(lt);
+        const queuedSet = new Set(snap.queuesByStage[1]);
+        const runningId = snap.runningByStage[1];
+        const liveIds = new Set(snap.liveByStage[1].map((d) => d.id));
+
+        queueCountLbl.textContent = `当前队列：${queuedSet.size} 个待执行 W`;
+        for (const chip of queueChips) {
+          const t = tasksById.get(chip.wid);
+          if (lt >= t.start + t.duration) {
+            chip.box.setAttribute('fill', '#F1F5F9');
+            chip.box.setAttribute('stroke', TOKENS.colors.border);
+            chip.title.setAttribute('fill', TOKENS.colors.inkMuted);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.positive);
+            chip.stateTxt.textContent = '已完成 ✓';
+          } else if (runningId === chip.wid) {
+            chip.box.setAttribute('fill', TOKENS.colors.weightGrad);
+            chip.box.setAttribute('stroke', TOKENS.colors.inkDark);
+            chip.title.setAttribute('fill', '#FFFFFF');
+            chip.stateTxt.setAttribute('fill', '#FFFFFF');
+            chip.stateTxt.textContent = '执行中 ▶';
+          } else if (queuedSet.has(chip.wid)) {
+            chip.box.setAttribute('fill', '#EEF6EB');
+            chip.box.setAttribute('stroke', TOKENS.colors.weightGrad);
+            chip.title.setAttribute('fill', TOKENS.colors.inkDark);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.positive);
+            chip.stateTxt.textContent = '队列等待';
+          } else {
+            chip.box.setAttribute('fill', '#FFFFFF');
+            chip.box.setAttribute('stroke', TOKENS.colors.borderSubtle);
+            chip.title.setAttribute('fill', TOKENS.colors.inkFaint);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.inkFaint);
+            chip.stateTxt.textContent = '尚未就绪';
+          }
+        }
+
+        let liveWgCount = 0;
+        for (const chip of dataChips) {
+          const t = tasksById.get(chip.wid);
+          const isLive = liveIds.has(chip.did);
+          if (isLive) liveWgCount += 1;
+
+          if (isLive) {
+            chip.box.setAttribute('fill', TOKENS.colors.activationSoft);
+            chip.box.setAttribute('stroke', TOKENS.colors.activation);
+            chip.box.setAttribute('stroke-dasharray', 'none');
+            chip.title.setAttribute('fill', TOKENS.colors.inkDark);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.activation);
+            chip.stateTxt.textContent = '驻留显存';
+          } else if (lt >= t.start + t.duration) {
+            chip.box.setAttribute('fill', '#FFFFFF');
+            chip.box.setAttribute('stroke', TOKENS.colors.border);
+            chip.box.setAttribute('stroke-dasharray', '5 3');
+            chip.title.setAttribute('fill', TOKENS.colors.inkMuted);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.inkMuted);
+            chip.stateTxt.textContent = '已释放';
+          } else {
+            chip.box.setAttribute('fill', '#FFFFFF');
+            chip.box.setAttribute('stroke', TOKENS.colors.borderSubtle);
+            chip.box.setAttribute('stroke-dasharray', 'none');
+            chip.title.setAttribute('fill', TOKENS.colors.inkFaint);
+            chip.stateTxt.setAttribute('fill', TOKENS.colors.inkFaint);
+            chip.stateTxt.textContent = '未产生';
+          }
+        }
+        memCountLbl.textContent = `当前保留：${liveWgCount} 份 W 所需 X,G`;
+
+        // 5 阶段同步解说文案
+        if (lt < 1.8) {
+          stBadge.setAttribute('fill', TOKENS.colors.backward);
+          stBadgeTxt.textContent = '1 · B 正在执行';
+          stHeadline.textContent = '计算输入梯度，对应 W-GEMM 输入就绪后逐步入本地队列';
+          stSub.textContent = 'Stage 2 执行 B(m0·s1) 期间，W1、W2、W3 陆续具备 X 和 G 并进入 Stage 2 自己的待执行队列。';
+        } else if (lt < 2.1) {
+          stBadge.setAttribute('fill', TOKENS.colors.activation);
+          stBadgeTxt.textContent = '2 · B 完成发梯度';
+          stHeadline.textContent = '立刻向 Stage 1 发送输入梯度，同时保留尚未执行 W 所需的 X、G';
+          stSub.textContent = '关键路径不被权重梯度阻塞；但 W1–W3 尚未计算，右侧紫色 X,G 数据必须继续留在显存中。';
+        } else if (lt < 4.7) {
+          stBadge.setAttribute('fill', TOKENS.colors.weightGrad);
+          stBadgeTxt.textContent = '3 · 等待空窗出队';
+          stHeadline.textContent = '等待 Stage 1 数据期间，取出就绪的 W1、W2 执行并释放对应 X、G';
+          stSub.textContent = '队列长度逐步减少，每个 GEMM 完成后若无后续消费者，其保留的 X、G 随即释放，腾出显存。';
+        } else if (lt < 7.9) {
+          stBadge.setAttribute('fill', TOKENS.colors.forward);
+          stBadgeTxt.textContent = '4 · 边界切回 F/B';
+          stHeadline.textContent = '新 F(m2·s0) 就绪：在 W2 完成边界且显存允许时切换至 F/B，W3 继续等待';
+          stSub.textContent = '动态调度在 GEMM 完成边界做出决策，不抢占正在运行的矩阵乘法 kernel；随后 B(m0·s0) 又入队 W4、W5。';
+        } else {
+          stBadge.setAttribute('fill', TOKENS.colors.accent);
+          stBadgeTxt.textContent = '5 · 尾部排空同步';
+          stHeadline.textContent = '迭代尾段执行剩余 W3–W5、清空队列并释放数据，随后进入梯度同步';
+          stSub.textContent = '所有必需的权重梯度完成并经梯度同步后，本轮才能执行最终的参数更新。';
+        }
+      }
+
+      initAnimation({
         width: WIDTH,
         height: HEIGHT,
         durationSeconds: DURATION,
         fps: 30,
-        renderAt(seconds) {
-          // 将 14 秒展示时间映射到调度逻辑时间 0–14，保证每个任务按依赖顺序出现。
-          scene.updateAt(seconds);
-        }
+        renderAt
       });
     </script>
   </body>

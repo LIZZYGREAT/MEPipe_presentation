@@ -17,10 +17,10 @@ export const TOKENS = Object.freeze({
     }),
     contentX: 0.78,
     contentW: 11.773,
-    headerY: 0.42,
-    headerH: 0.68,
-    bodyY: 1.28,
-    bodyH: 5.56,
+    headerY: 0.48,
+    headerH: 0.60,
+    bodyY: 1.36,
+    bodyH: 5.52,
     footerY: 7.04,
     footerH: 0.28
   }),
@@ -36,19 +36,19 @@ export const TOKENS = Object.freeze({
   }),
 
   fontSize: Object.freeze({
-    coverTitle: 46,
+    coverTitle: 42,
     coverSubtitle: 22,
-    title: 34,
-    subtitle: 19,
-    heroStat: 46,
-    heading: 24,
-    body: 22,
-    bodyCompact: 20,
-    caption: 17,
-    legend: 16.5,
-    footer: 11,
-    tableHeader: 19,
-    tableCell: 18.5
+    title: 30,
+    subtitle: 17,
+    heroStat: 44,
+    heading: 22,
+    body: 21,
+    bodyCompact: 19,
+    caption: 16,
+    legend: 16,
+    footer: 11.5,
+    tableHeader: 18,
+    tableCell: 17.5
   }),
 
   colors: Object.freeze({

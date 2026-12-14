@@ -6,8 +6,14 @@ import { TOKENS } from '../src/theme/tokens.mjs';
 import { LAYOUT_ZONES, registerSlideMasters, resolveMasterName } from '../src/theme/masters.mjs';
 import { createComponents } from '../src/theme/components.mjs';
 import { getSections, SECTIONS } from '../src/sections.mjs';
-import { createDemoSchedule } from '../src/shared/example.mjs';
-import { validateSchedule } from '../src/shared/pipeline.mjs';
+import {
+  createDemoSchedule,
+  createBg1F1BSchedule,
+  createBgTeraPipeSchedule,
+  createLocalWeightGradientScene
+} from '../src/shared/example.mjs';
+import { validateSchedule, validateSceneSchedule } from '../src/shared/pipeline.mjs';
+import { buildFig4aSchedule, buildTeraPipeBaselineSchedule, buildFig5And6Schedules } from '../src/sections/svpp/schedules.mjs';
 import { REPO_ROOT, getMediaDescriptor, validateAnimationSpec } from '../src/animation/render.mjs';
 
 const EXPECTED_ORDER = ['background', 'svpp', 'weight-gradient', 'evaluation'];
@@ -45,7 +51,7 @@ async function main() {
     errors.push(`Section order mismatch: expected [${EXPECTED_ORDER.join(', ')}], got [${actualOrder.join(', ')}]`);
   }
 
-  // 2. 校验共享教学案例调度数据
+  // 2. 校验共享教学案例、全部正式动画场景及正反例语义测试（修订方案 §9.2）
   const demo = createDemoSchedule();
   const demoResult = validateSchedule(demo.tasks, { stages: demo.stages });
   if (!demoResult.ok) {
@@ -53,6 +59,108 @@ async function main() {
       errors.push(`Shared demo schedule error: ${msg}`);
     }
   }
+
+  // 2a. 正式动画场景语义校验
+  const bg1f1b = createBg1F1BSchedule();
+  const bg1f1bRes = validateSceneSchedule(bg1f1b.config, bg1f1b.tasks, bg1f1b.scope);
+  if (!bg1f1bRes.ok) errors.push(`Scene [bg-1f1b] invalid: ${bg1f1bRes.errors.join('; ')}`);
+
+  const bgTp = createBgTeraPipeSchedule();
+  const bgTpRes = validateSceneSchedule(bgTp.config, bgTp.tasks, bgTp.scope);
+  if (!bgTpRes.ok) errors.push(`Scene [bg-terapipe] invalid: ${bgTpRes.errors.join('; ')}`);
+
+  const svppFig4a = buildFig4aSchedule();
+  const fig4aRes = validateSceneSchedule({ p: 4, n: 4, s: 2, v: 1 }, svppFig4a.tasks, { mode: 'complete_iteration' });
+  if (!fig4aRes.ok) errors.push(`Scene [svpp-fig4a] invalid: ${fig4aRes.errors.join('; ')}`);
+  if (fig4aRes.ok && fig4aRes.peakByStage[0] !== 5) {
+    errors.push(`Scene [svpp-fig4a] expected Stage 0 peak=5 blocks, got ${fig4aRes.peakByStage[0]}`);
+  }
+
+  const svppTp = buildTeraPipeBaselineSchedule();
+  const svppTpRes = validateSceneSchedule({ p: 4, n: 4, s: 2, v: 1 }, svppTp.tasks, { mode: 'complete_iteration' });
+  if (!svppTpRes.ok) errors.push(`Scene [svpp-terapipe] invalid: ${svppTpRes.errors.join('; ')}`);
+  if (svppTpRes.ok && svppTpRes.peakByStage[0] !== 8) {
+    errors.push(`Scene [svpp-terapipe] expected Stage 0 peak=8 blocks, got ${svppTpRes.peakByStage[0]}`);
+  }
+
+  const fig56 = buildFig5And6Schedules();
+  for (const variant of [fig56.variantA, fig56.variantB, fig56.variantC, fig56.fig6Optimized]) {
+    const vRes = validateSceneSchedule({ p: 4, n: 2, s: 2, v: 2 }, variant.tasks, { mode: 'complete_iteration' });
+    if (!vRes.ok) errors.push(`Scene [svpp-${variant.id}] invalid: ${vRes.errors.join('; ')}`);
+  }
+
+  const wgLocal = createLocalWeightGradientScene();
+  const wgLocalRes = validateSceneSchedule(wgLocal.config, wgLocal.tasks, wgLocal.scope);
+  if (!wgLocalRes.ok) errors.push(`Scene [wg-local] invalid: ${wgLocalRes.errors.join('; ')}`);
+
+  // 2b. 反例回归测试：验证校验器能准确拒绝 6 类非法调度（修订方案 §9.2）
+  const expectReject = (name, res) => {
+    if (res.ok) errors.push(`Negative test [${name}] unexpectedly PASSED (validator failed to reject invalid schedule)`);
+  };
+  // 反例 1: 缺失一个 Slice 的 B
+  expectReject(
+    'missing-slice-B',
+    validateSceneSchedule(
+      { p: 4, n: 4, s: 2, v: 1 },
+      svppFig4a.tasks.filter((t) => t.id !== 'm0-s0-c0-b'),
+      { mode: 'complete_iteration' }
+    )
+  );
+  // 反例 2: 同 Stage 反向次序颠倒（s0 B 早于 s1 B）
+  expectReject(
+    'reversed-slice-B-order',
+    validateSceneSchedule(
+      { p: 4, n: 4, s: 2, v: 1 },
+      svppFig4a.tasks.map((t) => {
+        if (t.id === 'm0-s0-c3-b') return { ...t, start: 5, dependsOn: ['m0-s0-c3-f'] };
+        if (t.id === 'm0-s1-c3-b') return { ...t, start: 7, dependsOn: ['m0-s1-c3-f'] };
+        return t;
+      }),
+      { mode: 'complete_iteration' }
+    )
+  );
+  // 反例 3: VPP 回环依赖遗漏（C4 前向早于 C3 前向完成）
+  expectReject(
+    'vpp-wraparound-violation',
+    validateSceneSchedule(
+      { p: 4, n: 2, s: 2, v: 2 },
+      fig56.variantA.tasks.map((t) =>
+        t.id === 'm0-r1-s0-st0-f' ? { ...t, start: 2, dependsOn: [] } : t
+      ),
+      { mode: 'complete_iteration' }
+    )
+  );
+  // 反例 4: W 在输入就绪前执行
+  expectReject(
+    'w-before-input-ready',
+    validateSceneSchedule(
+      wgLocal.config,
+      wgLocal.tasks.map((t) => (t.id === 'st2-w1' ? { ...t, start: 0.4, dependsOn: [] } : t)),
+      wgLocal.scope
+    )
+  );
+  // 反例 5: 跨 Worker 错误出队 W
+  expectReject(
+    'w-cross-worker-dequeue',
+    validateSceneSchedule(
+      wgLocal.config,
+      wgLocal.tasks.map((t) => (t.id === 'st2-w1' ? { ...t, stage: 0, start: 6.0 } : t)),
+      wgLocal.scope
+    )
+  );
+  // 反例 6: W 尚未完成而提前释放 X/G
+  expectReject(
+    'premature-release-before-w',
+    validateSceneSchedule(
+      { p: 1, n: 1, s: 1, v: 1, splitWeightGrad: true },
+      [
+        { id: 'f0', kind: 'F', stage: 0, microBatch: 0, slice: 0, chunk: 0, start: 0, duration: 1, dependsOn: [] },
+        { id: 'b0', kind: 'B', stage: 0, microBatch: 0, slice: 0, chunk: 0, start: 1, duration: 1, dependsOn: ['f0'], forceReleaseActivation: true },
+        { id: 'w0', kind: 'W', stage: 0, microBatch: 0, slice: 0, chunk: 0, ownerBId: 'b0', readyAt: 2, start: 2.5, duration: 0.5, dependsOn: ['b0'] }
+      ],
+      { mode: 'complete_iteration' }
+    )
+  );
 
   // 3. 对目标板块执行静态声明检查 + PptxGenJS dry-run（无需预渲染 MP4）
   const targets = getSections(sectionId);

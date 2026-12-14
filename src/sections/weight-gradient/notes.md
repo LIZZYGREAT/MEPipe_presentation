@@ -1,30 +1,12 @@
-# 成员 E（2411046 梁家瑞）：细粒度权重梯度调度
+# 板块 03：细粒度权重梯度调度（汇报者 A · 5 页 · 90 s）
 
-## 内容边界
+| 页面 ID | 页面主题 | 预算 | 视觉与媒体形式 | 原文依据 |
+|---|---|---:|---|---|
+| `weight-gradient-bubbles` | 静态流水线调度中的两类剩余空闲时间 | 18 s | Slice 0 vs Slice 1 计算不均衡条 + 4-Stage 尾部空闲轴 + 宋体设问 | §5, Fig. 7 |
+| `weight-gradient-two-grads` | 反向传播的两类梯度：输入梯度与权重梯度 | 22 s | 线性层 `Y=XW` 反向分叉数据流架构图（区分 Zero Bubble 与 MEPipe 贡献） | §5 |
+| `weight-gradient-gemm-queue` | 细粒度 GEMM 拆分与 Worker 本地任务队列 | 20 s | Transformer Block 拆分独立 GEMM → 本地队列 → 等待窗口执行流程图 | §5, Fig. 7 |
+| `weight-gradient-animation` | 细粒度权重梯度的动态调度过程（局部示意） | 18 s | 内嵌 11.5 s 局部动画 `weight-gradient-schedule`（Stage 1 & Stage 2 五状态演进） | §5, Fig. 7 |
+| `weight-gradient-memory-cost` | 延迟计算的显存代价与 MEPipe 系统执行流程 | 12 s | Stage 0 vs 后续 Stage 显存代价对照 + §6 三组件架构图 | §5–6, Fig. 7(a)(b) |
+| **合计** | | **90 s** | **5 页 + 1 段局部动态队列动画** | |
 
-- 依据论文 §5、§6 和 Figure 7，解释线性层 `Y=XW` 的两类梯度：输入梯度 `G·Wᵀ` 与权重梯度 `Xᵀ·G`。
-- 强调输入梯度属于关键路径；权重梯度拆分为独立的 W-GEMM 后，可以在满足依赖与显存约束时延迟执行。
-- 与 D 的 SVPP 页面共用 `p=4,n=4,s=2,v=1` 调度案例；绿色 W 任务、W-GEMM 队列和紫色激活值条必须保持同一语义。
-
-## 页面与时间
-
-| 页面 | 目标 | 秒数 |
-|---|---|---:|
-| `weight-gradient-divider` | 章节过渡 | 2 |
-| `weight-gradient-concept` | 两类梯度、拆分规则和系统数据流 | 24 |
-| `weight-gradient-animation` | B 完成、W 入队、空闲窗口执行的动态演示 | 45 |
-| `weight-gradient-summary` | 依赖、队列、显存三条约束与交接 | 14 |
-
-总计 85 秒。动画入口为 `animations/weight-gradient-schedule.html`，由 `createPaperPipelineScene()` 绘制，并通过 `window.renderAt(seconds)` 确定性渲染。
-
-## 讲解检查点
-
-1. 不要把 W 说成“可以无条件延迟”；只有输入数据就绪、显存允许且存在可用计算窗口时才出队。
-2. W 延迟不能破坏激活值释放时机；底部紫色条用于提示激活生命周期。
-3. 不宣称 MEPipe 首次提出梯度拆分；本节贡献是将权重梯度进一步细化为独立 GEMM 并动态调度。
-
-## 来源
-
-- MEPipe 论文 §5 Fine-Grained Weight Gradient Scheduling。
-- MEPipe Figure 7（W-GEMM 队列与流水线气泡填充）。
-- 共用案例与符号：`src/shared/example.mjs`、`src/shared/pipeline.mjs`。
+- 动画 `weight-gradient-schedule` 直接由 `createLocalWeightGradientScene()` 及 `validateSceneSchedule()` 驱动，严格区分本地入队/出队、非抢占 GEMM 边界切换及 `X, G` 延长驻留直至对应 W 完成才释放的生命周期。

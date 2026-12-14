@@ -1,18 +1,14 @@
-# 问题背景与已有方法（成员 C · 汇报者 B · 80s）
+# 板块 01：研究背景与已有方法（汇报者 B · 6 页 · 108 s）
 
-## 页面结构与时间分配
-
-| 页面 ID | 页面主题 | 预算 | 视觉形式 | 原文依据 |
+| 页面 ID | 页面主题 | 预算 | 视觉与媒体形式 | 原文依据 |
 |---|---|---:|---|---|
-| `background-cover` | 封面（论文标题 + 第 67 组与 6 成员空位） | 5s | 纯白封面（主标题整块宋体） | Title, Abstract |
-| `background-toc` | 目录（按主线列出 4 大板块） | 4s | 纯白极简 4 行目录（纯黑体） | `docs/plan.md` |
-| `background-divider` | `01 问题背景与已有方法` | 2s | 公共 `sectionDivider` 过渡页 | — |
-| `background-hardware` | RTX 4090 算力追平 A100，但受困于显存与带宽 | 17s | A100 vs RTX 4090 实物图 + 3 行大字对比 | §1, Table 9 |
-| `background-pp-memory` | 低带宽只能选流水线并行，但激活值必须驻留 | 11s | Table 2 精简表 + Stage 0–3 激活驻留回路图 | §2.1–2.2, Table 2 |
-| `background-activation-timeline` | Stage 0 最早产生激活值，最晚释放 | 8s | 左栏用时间线展示各 Stage 的驻留区间，右栏沿用前页回路图 | §2.1–2.2（单样本示意） |
-| `background-schedules` | 微批交错粒度太粗，序列切分又积压全部样本 | 33s | 内嵌 9.6s 无框动画（1F1B vs TeraPipe）+ 整句宋体设问 | §2.1, Fig. 2–3, §3 |
+| `background-cover` | 封面及论文定位（集成四板块主线概览） | 8 s | 极简封面 + 4 板块主线条（主标题宋体） | Title, Abstract |
+| `background-hardware` | 低成本 GPU 受限于显存与通信带宽 | 18 s | A100 vs RTX 4090 三行成对横条对比 | §1, Table 9 |
+| `background-training-data` | 一轮大模型训练中的计算与显存构成 | 22 s | 三层网络前反向数据流 + `Y=XW` 放大 + 定性显存条 | §1, §4.5 |
+| `background-activation-lifecycle` | 流水线并行中的激活值生命周期与气泡 | 18 s | 单样本驻留条 + 双微批重叠执行示意图 | §2.1, Fig. 2 |
+| `background-parallelism` | TP、CP、PP 的划分对象与跨卡通信特征 | 18 s | 同模型三列结构对比图 + 三行精简对照表 | §2.1–2.2, Table 2 |
+| `background-schedules` | 1F1B 与 TeraPipe 的激活显存瓶颈 | 24 s | 内嵌 9.0 s 动画 `bg-existing-schedules`（统一 `p=4,n=4` 示意）+ 文字规则 + 宋体设问 | §2.1, Fig. 2–3 |
+| **合计** | | **108 s** | **6 页 + 1 段动画** | |
 
-## 排印与模板复用约定
-
-- 全篇严禁在同一句或同一段落内混用黑体与宋体；常规标题、正文、表格与动画统一使用无衬线黑体（`Noto Sans SC`），仅在封面主标题、章节过渡大标题与核心设问等极少数独立整块克制使用宋体（`Noto Serif SC`）。
-- D / E / F 在各自板块开头可直接调用 `ctx.addSlide({ id: '<section>-divider', layout: 'divider', seconds: 2 })` 与 `ctx.components.sectionDivider(slide, { number: '02', title: '...' })`，自动生成与 `01` 风格一致的章节过渡页。
+- 章节标题已融入页眉 `01  研究背景与已有方法`，不再单设空白目录页与章节过渡页。
+- 动画 `bg-existing-schedules` 直接由 `createBg1F1BSchedule()`、`createBgTeraPipeSchedule()` 及 `validateSceneSchedule()` 驱动。

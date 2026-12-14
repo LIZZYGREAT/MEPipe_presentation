@@ -48,17 +48,33 @@ export function createComponents({ pptx, staticMode = false }) {
 
   function header(slide, { title, titleRuns, badge, subtitle } = {}) {
     if (!title && (!Array.isArray(titleRuns) || titleRuns.length === 0)) return;
-    const titleW = badge ? 10.1 : TOKENS.slide.contentW;
     const content =
       Array.isArray(titleRuns) && titleRuns.length > 0
         ? titleRuns
         : String(title);
 
+    if (badge) {
+      slide.addText(String(badge), {
+        x: TOKENS.slide.contentX,
+        y: 0.22,
+        w: 6.5,
+        h: 0.24,
+        align: 'left',
+        valign: 'middle',
+        fontFace: fontSans,
+        fontSize: 12.5,
+        bold: true,
+        color: toPptHex(TOKENS.colors.accent),
+        isTextBox: true,
+        margin: 0
+      });
+    }
+
     slide.addText(content, {
       x: TOKENS.slide.contentX,
       y: TOKENS.slide.headerY,
-      w: titleW,
-      h: 0.64,
+      w: TOKENS.slide.contentW,
+      h: 0.56,
       fontFace: fontSans,
       fontSize: TOKENS.fontSize.title,
       bold: true,
@@ -71,30 +87,13 @@ export function createComponents({ pptx, staticMode = false }) {
     if (subtitle) {
       slide.addText(String(subtitle), {
         x: TOKENS.slide.contentX,
-        y: TOKENS.slide.headerY + 0.64,
-        w: titleW,
-        h: 0.3,
-        fontFace: fontSans,
-        fontSize: 16,
-        color: toPptHex(TOKENS.colors.inkMuted),
-        valign: 'middle',
-        isTextBox: true,
-        margin: 0
-      });
-    }
-
-    if (badge) {
-      slide.addText(String(badge), {
-        x: TOKENS.slide.contentX + TOKENS.slide.contentW - 1.9,
-        y: TOKENS.slide.headerY + 0.1,
-        w: 1.9,
-        h: 0.42,
-        align: 'right',
-        valign: 'middle',
+        y: TOKENS.slide.headerY + 0.56,
+        w: TOKENS.slide.contentW,
+        h: 0.26,
         fontFace: fontSans,
         fontSize: 15,
-        bold: true,
-        color: toPptHex(TOKENS.colors.accent),
+        color: toPptHex(TOKENS.colors.inkMuted),
+        valign: 'middle',
         isTextBox: true,
         margin: 0
       });
@@ -751,6 +750,139 @@ export function createComponents({ pptx, staticMode = false }) {
     return { x, y, w: drawW, h: drawH, mode: 'video' };
   }
 
+  /**
+   * 绘制任意方向线段/箭头，自动处理反向坐标翻转
+   */
+  function arrow(
+    slide,
+    {
+      x1,
+      y1,
+      x2,
+      y2,
+      color = TOKENS.colors.dependency,
+      width = 1.6,
+      dash = null,
+      beginArrow = null,
+      endArrow = 'triangle'
+    } = {}
+  ) {
+    const x = Math.min(x1, x2);
+    const y = Math.min(y1, y2);
+    const w = Math.abs(x2 - x1);
+    const h = Math.abs(y2 - y1);
+    const flipH = x2 < x1;
+    const flipV = y2 < y1;
+    const lineOpts = {
+      color: toPptHex(color),
+      width
+    };
+    if (dash) lineOpts.dashType = dash;
+    if (beginArrow) lineOpts.beginArrowType = beginArrow;
+    if (endArrow) lineOpts.endArrowType = endArrow;
+
+    slide.addShape(pptx.ShapeType.line, {
+      x,
+      y,
+      w,
+      h,
+      flipH,
+      flipV,
+      line: lineOpts
+    });
+  }
+
+  /**
+   * 绘制简洁的架构图/流程图节点框（支持标题 + 副说明）
+   */
+  function diagramBox(
+    slide,
+    {
+      x,
+      y,
+      w,
+      h,
+      title = '',
+      subtitle = '',
+      fill = TOKENS.colors.surface,
+      border = TOKENS.colors.border,
+      borderWidth = 1.2,
+      titleColor = TOKENS.colors.inkDark,
+      subtitleColor = TOKENS.colors.inkMuted,
+      titleSize = 17,
+      subtitleSize = 14,
+      bold = true,
+      radius = 0.06,
+      dash = null
+    } = {}
+  ) {
+    const lineOpt = border
+      ? { color: toPptHex(border), width: borderWidth, ...(dash ? { dashType: dash } : {}) }
+      : { type: 'none' };
+
+    slide.addShape(radius > 0 ? pptx.ShapeType.roundRect : pptx.ShapeType.rect, {
+      x,
+      y,
+      w,
+      h,
+      fill: { color: toPptHex(fill) },
+      line: lineOpt,
+      ...(radius > 0 ? { rectRadius: radius } : {})
+    });
+
+    if (title && subtitle) {
+      slide.addText(
+        [
+          {
+            text: String(title),
+            options: {
+              fontFace: fontSans,
+              fontSize: titleSize,
+              bold,
+              color: toPptHex(titleColor),
+              breakLine: true
+            }
+          },
+          {
+            text: String(subtitle),
+            options: {
+              fontFace: fontSans,
+              fontSize: subtitleSize,
+              bold: false,
+              color: toPptHex(subtitleColor)
+            }
+          }
+        ],
+        {
+          x: x + 0.08,
+          y: y + 0.04,
+          w: w - 0.16,
+          h: h - 0.08,
+          align: 'center',
+          valign: 'middle',
+          lineSpacingMultiple: 1.18,
+          isTextBox: true,
+          margin: 0
+        }
+      );
+    } else if (title) {
+      slide.addText(String(title), {
+        x: x + 0.06,
+        y: y + 0.04,
+        w: w - 0.12,
+        h: h - 0.08,
+        align: 'center',
+        valign: 'middle',
+        fontFace: fontSans,
+        fontSize: titleSize,
+        bold,
+        color: toPptHex(titleColor),
+        isTextBox: true,
+        margin: 0
+      });
+    }
+  }
+
   return {
     sans,
     serif,
@@ -764,6 +896,8 @@ export function createComponents({ pptx, staticMode = false }) {
     pipelineDiagram,
     activationBar,
     table,
-    video
+    video,
+    arrow,
+    diagramBox
   };
 }
