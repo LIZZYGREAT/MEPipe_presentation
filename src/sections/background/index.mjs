@@ -4,7 +4,7 @@ export default {
   id: 'background',
   title: '研究背景与已有方法',
   speaker: 'B',
-  targetSeconds: 108,
+  targetSeconds: 118,
   animations: [
     {
       id: 'bg-existing-schedules',
