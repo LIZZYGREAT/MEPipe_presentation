@@ -41,7 +41,7 @@ function addAttentionArchSlide(ctx) {
   // 顶部显存性质统一图例（严格遵循 v2 规范：参数中性深色，绝不使用绿色 W 任务色）
   const legY = 1.14;
   const legItems = [
-    { x: 0.78, fill: '#334155', border: '#1E293B', dash: null, label: '共享参数（W_Q/K/V/O）', w: 2.38 },
+    { x: 0.78, fill: '#334155', border: '#1E293B', dash: null, label: '共享参数（W_{Q/K/V/O}）', w: 2.38 },
     { x: 3.24, fill: theme.colors.activationSoft, border: theme.colors.activation, dash: null, label: '激活 / 待使用数据', w: 2.1 },
     { x: 5.42, fill: '#FFFFFF', border: theme.colors.activation, dash: 'dash', label: '同层历史 K/V（训练依赖，非推理 KV cache）', w: 3.92 },
     { x: 9.42, fill: '#E2E8F0', border: theme.colors.border, dash: null, label: '算子中间量 / 工作区', w: 2.3 }
@@ -52,120 +52,121 @@ function addAttentionArchSlide(ctx) {
       fill: { color: toPptHex(it.fill) },
       line: { color: toPptHex(it.border), width: 1.2, ...(it.dash ? { dashType: it.dash } : {}) }
     });
-    s.addText(it.label, {
-      x: it.x + 0.3, y: legY, w: it.w, h: 0.28, valign: 'middle',
-      fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
+    s.addText(components.math(it.label, { fontSize: 12.5, bold: true, color: theme.colors.inkDark }), {
+      x: it.x + 0.3, y: legY, w: it.w, h: 0.28, valign: 'middle', margin: 0
     });
   });
 
   // 上半主图容器：当前切片 Slice i 的 Attention 计算数据流
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 1.5, w: 11.77, h: 3.0,
+    x: 0.94, y: 1.5127, w: 11.77, h: 3.0,
     fill: { color: toPptHex(theme.colors.bgSoft) }, line: { color: toPptHex(theme.colors.border), width: 1.0 }, rectRadius: 0.08
   });
 
   // 顶部同层历史 K/V 虚线存储区
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 4.18, y: 1.62, w: 3.16, h: 0.64,
+    x: 4.59, y: 1.63, w: 3.7197, h: 0.64,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.activation), width: 1.5, dashType: 'dash' }, rectRadius: 0.06
   });
-  s.addText('本层历史 K_{<i} , V_{<i}（保存在本 GPU 本地）', {
-    x: 4.24, y: 1.64, w: 3.04, h: 0.6, align: 'center', valign: 'middle',
-    fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.activation), margin: 0
+  s.addText(components.math('本层历史 K_{<i}, V_{<i}（保存在本 GPU 本地）', { fontSize: 12.5, bold: true, color: theme.colors.activation }), {
+    x: 4.67, y: 1.68, w: 3.7197, h: 0.6, align: 'center', valign: 'middle', margin: 0
   });
 
   // 1. 当前切片输入 Xi（紫色）
   components.diagramBox(s, {
-    x: 0.94, y: 2.74, w: 1.22, h: 0.96,
-    title: '切片输入\nXᵢ', subtitle: '激活',
+    x: 1.02, y: 2.7485, w: 1.1725, h: 0.96,
+    textX: 1.11, textY: 2.8, textW: 1.02,
+    title: '切片输入 X_{i}', subtitle: '激活',
     fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 14, subtitleSize: 11
   });
 
   // 2. Q/K/V 投影与共享参数 W_Q/W_K/W_V（中性深色）
   const projRows = [
-    { y: 2.06, wLbl: 'W_Q', pLbl: 'Qᵢ = XᵢW_Q' },
-    { y: 2.9, wLbl: 'W_K', pLbl: 'Kᵢ = XᵢW_K' },
-    { y: 3.74, wLbl: 'W_V', pLbl: 'Vᵢ = XᵢW_V' }
+    { y: 2.06, wX: 2.4125, wY: 2.06, wTextX: 2.46, wTextY: 2.1, wLbl: 'W_{Q}', pLbl: 'Q_{i} = X_{i} W_{Q}', ax2: 3.18, ay2: 2.33 },
+    { y: 2.9, wX: 2.4125, wY: 2.9, wTextX: 2.4527, wTextY: 2.94, wLbl: 'W_{K}', pLbl: 'K_{i} = X_{i} W_{K}', ax2: 3.2, ay2: 3.22 },
+    { y: 3.74, wX: 2.41, wY: 3.76, wTextX: 2.4527, wTextY: 3.79, wLbl: 'W_{V}', pLbl: 'V_{i} = X_{i} W_{V}', ax2: 3.18, ay2: 4.01 }
   ];
   projRows.forEach((pr) => {
     components.diagramBox(s, {
-      x: 2.52, y: pr.y, w: 0.62, h: 0.54,
+      x: pr.wX, y: pr.wY, w: 0.62, h: 0.54,
+      textX: pr.wTextX, textY: pr.wTextY,
       title: pr.wLbl, fill: '#334155', border: '#1E293B', titleColor: '#FFFFFF', titleSize: 12.5, radius: 0.04
     });
     components.diagramBox(s, {
       x: 3.2, y: pr.y, w: 1.28, h: 0.54,
       title: pr.pLbl, fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 12.5, radius: 0.04
     });
-    components.arrow(s, { x1: 2.18, y1: 3.22, x2: 3.18, y2: pr.y + 0.27, color: theme.colors.activation, width: 1.3 });
+    components.arrow(s, { x1: 2.18, y1: 3.22, x2: pr.ax2, y2: pr.ay2, color: theme.colors.activation, width: 1.3 });
   });
   s.addText('所有切片共享参数', {
     x: 2.26, y: 1.68, w: 1.38, h: 0.28, align: 'center',
     fontFace: fontSans, fontSize: 11.5, bold: true, color: '#334155', margin: 0
   });
 
-  // 3. 逻辑序列组合 K̄i / V̄i（当前 + 历史）
+  // 3. 逻辑序列组合 K_{≤i} / V_{≤i}（历史 + 当前）
   components.diagramBox(s, {
     x: 4.86, y: 2.86, w: 1.38, h: 0.58,
-    title: 'K̄ᵢ = [K_{<i}; Kᵢ]', subtitle: '历史+当前 K',
+    title: 'K_{≤i} = [K_{<i}; K_{i}]', subtitle: '历史+当前 K',
     fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 12, subtitleSize: 10.5, dash: 'dash'
   });
   components.diagramBox(s, {
     x: 4.86, y: 3.7, w: 1.38, h: 0.58,
-    title: 'V̄ᵢ = [V_{<i}; Vᵢ]', subtitle: '历史+当前 V',
+    title: 'V_{≤i} = [V_{<i}; V_{i}]', subtitle: '历史+当前 V',
     fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 12, subtitleSize: 10.5, dash: 'dash'
   });
-  // 历史 K/V 虚线连向 K̄i / V̄i
+  // 历史 K/V 虚线连向 K_{≤i} / V_{≤i}
   components.arrow(s, { x1: 5.55, y1: 2.28, x2: 5.55, y2: 2.84, color: theme.colors.activation, width: 1.5, dash: 'dash' });
-  components.arrow(s, { x1: 4.5, y1: 3.17, x2: 4.84, y2: 3.15, color: theme.colors.activation, width: 1.4 });
-  components.arrow(s, { x1: 4.5, y1: 4.01, x2: 4.84, y2: 3.99, color: theme.colors.activation, width: 1.4 });
-  components.arrow(s, { x1: 6.46, y1: 2.28, x2: 6.46, y2: 3.99, color: theme.colors.activation, width: 1.3, dash: 'dash', endArrow: null });
-  components.arrow(s, { x1: 6.46, y1: 3.99, x2: 6.26, y2: 3.99, color: theme.colors.activation, width: 1.3, dash: 'dash' });
+  components.arrow(s, { x1: 4.47, y1: 3.17, x2: 4.87, y2: 3.1673, color: theme.colors.activation, width: 1.4 });
+  components.arrow(s, { x1: 4.47, y1: 4.01, x2: 4.86, y2: 4.01, color: theme.colors.activation, width: 1.4 });
+  components.arrow(s, { x1: 6.46, y1: 2.28, x2: 6.46, y2: 4.1477, color: theme.colors.activation, width: 1.3, dash: 'dash', endArrow: null });
+  components.arrow(s, { x1: 6.46, y1: 4.1041, x2: 6.26, y2: 4.1041, color: theme.colors.activation, width: 1.3, dash: 'dash' });
 
   // 4. Score -> Mask+Softmax -> Weighted Sum Oi（浅灰算子中间量）
   components.diagramBox(s, {
     x: 6.66, y: 2.38, w: 1.52, h: 0.72,
-    title: '相关性 Score', subtitle: 'Qᵢ K̄ᵢᵀ / √d_k',
+    textW: 1.32,
+    title: '相关性 Score', subtitle: 'Q_{i} K_{≤i}^{T} / √d_{k}',
     fill: '#E2E8F0', border: theme.colors.inkMuted, titleSize: 12.5, subtitleSize: 11.5
   });
   components.diagramBox(s, {
     x: 8.46, y: 2.38, w: 1.48, h: 0.72,
-    title: '因果掩码 + Softmax', subtitle: 'Pᵢ = softmax(Sᵢ+Mᵢ)',
+    title: '因果掩码 + Softmax', subtitle: 'P_{i} = softmax(S_{i}+M_{i})',
     fill: '#E2E8F0', border: theme.colors.inkMuted, titleSize: 12, subtitleSize: 10.5
   });
   components.diagramBox(s, {
     x: 8.46, y: 3.56, w: 1.48, h: 0.68,
-    title: '加权求和 Oᵢ', subtitle: 'Oᵢ = Pᵢ V̄ᵢ',
+    title: '加权求和 O_{i}', subtitle: 'O_{i} = P_{i} V_{≤i}',
     fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 12.5, subtitleSize: 11.5
   });
 
-  // 连线：Qi -> Score, K̄i -> Score -> Mask/Softmax -> Oi, V̄i -> Oi
+  // 连线：Qi -> Score, K_{≤i} -> Score -> Mask/Softmax -> Oi, V_{≤i} -> Oi
   components.arrow(s, { x1: 4.5, y1: 2.33, x2: 6.64, y2: 2.6, color: theme.colors.inkDark, width: 1.5 });
   components.arrow(s, { x1: 6.26, y1: 3.06, x2: 6.64, y2: 2.86, color: theme.colors.inkDark, width: 1.5 });
   components.arrow(s, { x1: 8.2, y1: 2.74, x2: 8.44, y2: 2.74, color: theme.colors.inkDark, width: 1.5 });
   components.arrow(s, { x1: 9.2, y1: 3.12, x2: 9.2, y2: 3.54, color: theme.colors.inkDark, width: 1.5 });
-  components.arrow(s, { x1: 6.26, y1: 3.95, x2: 8.44, y2: 3.95, color: theme.colors.inkDark, width: 1.5 });
+  components.arrow(s, { x1: 6.26, y1: 3.9333, x2: 8.44, y2: 3.9333, color: theme.colors.inkDark, width: 1.5 });
 
   // 5. 输出投影 WO -> 输出隐藏状态 Yi
   components.diagramBox(s, {
     x: 10.34, y: 2.7, w: 0.74, h: 0.54,
-    title: 'W_O', fill: '#334155', border: '#1E293B', titleColor: '#FFFFFF', titleSize: 13, radius: 0.04
+    title: 'W_{O}', fill: '#334155', border: '#1E293B', titleColor: '#FFFFFF', titleSize: 13, radius: 0.04
   });
   components.diagramBox(s, {
     x: 10.22, y: 3.56, w: 1.04, h: 0.68,
-    title: '输出投影', subtitle: 'Oᵢ W_O',
+    title: '输出投影', subtitle: 'O_{i} W_{O}',
     fill: '#E2E8F0', border: theme.colors.inkMuted, titleSize: 12.5, subtitleSize: 11.5
   });
   components.diagramBox(s, {
     x: 11.46, y: 3.48, w: 0.96, h: 0.84,
-    title: '输出 Yᵢ', subtitle: '送下一层',
+    title: '输出 Y_{i}', subtitle: '送下一层',
     fill: theme.colors.activationSoft, border: theme.colors.activation, titleSize: 13.5, subtitleSize: 11
   });
   components.arrow(s, { x1: 9.96, y1: 3.9, x2: 10.2, y2: 3.9, color: theme.colors.inkDark, width: 1.5 });
   components.arrow(s, { x1: 10.71, y1: 3.26, x2: 10.71, y2: 3.54, color: '#334155', width: 1.4 });
   components.arrow(s, { x1: 11.28, y1: 3.9, x2: 11.44, y2: 3.9, color: theme.colors.forward, width: 1.6 });
 
-  s.addText('注：FlashAttention 等算子不必显式保存完整 T×T Score 矩阵；图中连线表示数据依赖，非物理拷贝。', {
-    x: 6.66, y: 1.68, w: 5.75, h: 0.44, align: 'right', valign: 'middle',
+  s.addText('注：FlashAttention 等算子不必显式保存完整 T×T Score 矩阵；图中连线表示数据依赖。', {
+    x: 8.54, y: 1.68, w: 3.87, h: 0.44, align: 'right', valign: 'middle',
     fontFace: fontSans, fontSize: 11.5, color: toPptHex(theme.colors.inkMuted), margin: 0
   });
 
@@ -174,33 +175,28 @@ function addAttentionArchSlide(ctx) {
     x: 0.78, y: 4.66, w: 5.2, h: 1.48,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.forward), width: 1.1 }, rectRadius: 0.08
   });
-  s.addText('Slice 0（前序 Token）：仅需自身 K₀, V₀', {
-    x: 0.96, y: 4.74, w: 4.86, h: 0.3,
-    fontFace: fontSans, fontSize: 15, bold: true, color: toPptHex(theme.colors.forward), margin: 0
+  s.addText(components.math('Slice 0（前序 Token）：仅需自身 K_{0}, V_{0}', { fontSize: 15, bold: true, color: theme.colors.forward }), {
+    x: 0.96, y: 4.74, w: 4.86, h: 0.3, margin: 0
   });
-  s.addText('X₀ 投影得到 Q₀, K₀, V₀ → 用自身 K₀, V₀ 算出隐藏状态 Y₀；\n完成后 K₀, V₀ 保留在本层，供后续 Slice 及反向传播使用。', {
-    x: 0.96, y: 5.08, w: 4.86, h: 0.92,
-    fontFace: fontSans, fontSize: 13.5, color: toPptHex(theme.colors.ink), lineSpacingMultiple: 1.32, margin: 0
+  s.addText(components.math('X_{0} 投影得到 Q_{0}, K_{0}, V_{0} → 用自身 K_{0}, V_{0} 算出隐藏状态 Y_{0}；\n完成后 K_{0}, V_{0} 保留在本层，供后续 Slice 及反向传播使用。', { fontSize: 13.5, color: theme.colors.ink }), {
+    x: 0.96, y: 5.08, w: 4.86, h: 0.92, lineSpacingMultiple: 1.32, margin: 0
   });
 
   // 中间紫色虚线箭头连接 Slice 0 -> Slice 1
   components.arrow(s, { x1: 6.02, y1: 5.4, x2: 7.3, y2: 5.4, color: theme.colors.activation, width: 2.0, dash: 'dash' });
-  s.addText('本地保留\nK₀, V₀', {
-    x: 6.08, y: 4.82, w: 1.18, h: 0.52, align: 'center', valign: 'middle',
-    fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.activation), margin: 0
+  s.addText(components.math('本地保留\nK_{0}, V_{0}', { fontSize: 12.5, bold: true, color: theme.colors.activation }), {
+    x: 6.08, y: 4.82, w: 1.18, h: 0.52, align: 'center', valign: 'middle', margin: 0
   });
 
   s.addShape(pptx.ShapeType.roundRect, {
     x: 7.34, y: 4.66, w: 5.21, h: 1.48,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.accent), width: 1.1 }, rectRadius: 0.08
   });
-  s.addText('Slice 1（后序 Token）：读取本层 K₀, V₀ + 自身 K₁, V₁', {
-    x: 7.52, y: 4.74, w: 4.88, h: 0.3,
-    fontFace: fontSans, fontSize: 15, bold: true, color: toPptHex(theme.colors.accent), margin: 0
+  s.addText(components.math('Slice 1（后序 Token）：读取本层 K_{0}, V_{0} + 自身 K_{1}, V_{1}', { fontSize: 15, bold: true, color: theme.colors.accent }), {
+    x: 7.42, y: 4.7533, w: 5.03, h: 0.3, margin: 0
   });
-  s.addText('X₁ 投影得到 Q₁, K₁, V₁ → 结合本地历史 K₀, V₀ 与当前 K₁, V₁ 计算（切片内仍保留因果掩码）→ 注意力计算范围大于 Slice 0。', {
-    x: 7.52, y: 5.08, w: 4.88, h: 0.92,
-    fontFace: fontSans, fontSize: 13.5, color: toPptHex(theme.colors.ink), lineSpacingMultiple: 1.32, margin: 0
+  s.addText(components.math('X_{1} 投影得到 Q_{1}, K_{1}, V_{1} → 结合本地历史 K_{0}, V_{0} 与当前 K_{1}, V_{1}\n计算(切片内仍保留因果掩码)→ 注意力计算范围大于 Slice 0。', { fontSize: 13.5, color: theme.colors.ink }), {
+    x: 7.4, y: 5.08, w: 5.15, h: 0.92, lineSpacingMultiple: 1.32, margin: 0
   });
 
   // 底部简洁正文结论（v2 建议）
@@ -272,10 +268,10 @@ function addSliceLayerArchSlide(ctx) {
   });
 
   const layerCols = [
-    { x: 2.78, name: 'Layer 0' },
-    { x: 5.04, name: 'Layer 1' },
-    { x: 8.34, name: 'Layer 2' },
-    { x: 10.6, name: 'Layer 3' }
+    { x: 2.78, name: 'Layer 0', s0TextX: 2.7733, s0TextW: 1.7, s1TextX: 2.82, s1TextW: 1.6 },
+    { x: 5.04, name: 'Layer 1', s0TextX: 5.06, s0TextW: 1.74, s1TextX: 5.1, s1TextW: 1.54 },
+    { x: 8.34, name: 'Layer 2', s0TextX: 8.38, s0TextW: 1.7, s1TextX: 8.38, s1TextW: 1.54 },
+    { x: 10.6, name: 'Layer 3', s0TextX: 10.6, s0TextY: 2.19, s0TextW: 1.7067, s1TextX: 10.64, s1TextW: 1.54 }
   ];
   const nodeW = 1.66;
   const nodeH = 0.84;
@@ -285,11 +281,13 @@ function addSliceLayerArchSlide(ctx) {
   layerCols.forEach((col, i) => {
     components.diagramBox(s, {
       x: col.x, y: yS0, w: nodeW, h: nodeH,
+      textX: col.s0TextX, textY: col.s0TextY, textW: col.s0TextW,
       title: `${col.name} · F`, subtitle: 'Slice 0（生成本层 KV）',
       fill: theme.colors.forwardRamp[0], border: theme.colors.forward, titleSize: 14.5, subtitleSize: 11.5
     });
     components.diagramBox(s, {
       x: col.x, y: yS1, w: nodeW, h: nodeH,
+      textX: col.s1TextX, textW: col.s1TextW,
       title: `${col.name} · F`, subtitle: 'Slice 1（读本层 KV）',
       fill: theme.colors.forwardRamp[1], border: theme.colors.forward, titleSize: 14.5, subtitleSize: 11.5
     });
@@ -435,31 +433,35 @@ function addSliceDepsSlide(ctx) {
     }
   });
   // v2 要求：在反向虚线箭头旁标出“∂K₀、∂V₀ 的额外贡献”
-  s.addText('∂K₀, ∂V₀ 的额外贡献（本层本地累加）', {
-    x: 2.38, y: 5.2, w: 3.45, h: 0.28, align: 'center',
-    fontFace: fontSans, fontSize: 12, bold: true, color: toPptHex(theme.colors.activation), margin: 0
+  s.addText(components.math('∂K_{0}, ∂V_{0} 的额外贡献（本层本地累加）', { fontSize: 12, bold: true, color: theme.colors.activation }), {
+    x: 2.38, y: 5.2, w: 3.45, h: 0.28, align: 'center', margin: 0
   });
 
-  s.addText('实线：跨 Stage 隐藏状态 / 隐藏状态梯度      虚线：同 Stage 内本层 K/V 与 ∂K₀, ∂V₀ 贡献', {
-    x: 0.65, y: 6.32, w: 7.45, h: 0.34,
-    fontFace: fontSans, fontSize: 13.5, bold: true, color: toPptHex(theme.colors.inkMuted), margin: 0
+  s.addText(components.math('实线：跨 Stage 隐藏状态 / 隐藏状态梯度     \n 虚线：同 Stage 内本层 K/V 与 ∂K_{0}, ∂V_{0} 贡献', { fontSize: 13.5, bold: true, color: theme.colors.inkMuted }), {
+    x: 0.65, y: 6.32, w: 7.45, h: 0.48, margin: 0
   });
 
   const rules = [
     {
       y: 1.56,
+      h: 1.54,
       title: '1. 前向依赖（F → F）',
       accent: theme.colors.forward,
       text: '同一切片须先取得上一 Stage 输出；后序切片还需要当前 Stage 各层保存的前序 K/V。'
     },
     {
       y: 3.3,
+      h: 1.54,
       title: '2. 反向启动条件（F → B）',
       accent: theme.colors.highlight,
       text: '论文采用的调度在同一微批所有切片完成前向后启动该微批反向，无需等待其他微批全部完成前向。'
     },
     {
-      y: 5.04,
+      y: 5.14,
+      h: 1.58,
+      titleY: 5.22,
+      bodyY: 5.7,
+      bodyH: 0.7,
       title: '3. 反向依赖（B → B）',
       accent: theme.colors.backward,
       text: '跨 Stage 逆向回传隐藏状态梯度；同 Stage 内先算后序切片反向，将对早期 K/V 的额外梯度贡献累加后，再完成早期切片反向。'
@@ -467,7 +469,10 @@ function addSliceDepsSlide(ctx) {
   ];
   rules.forEach((r) => {
     components.callout(s, {
-      x: 8.32, y: r.y, w: 4.23, h: 1.54,
+      x: 8.32, y: r.y, w: 4.23, h: r.h,
+      titleY: r.titleY,
+      bodyY: r.bodyY,
+      bodyH: r.bodyH,
       title: r.title,
       accent: r.accent,
       body: [components.sans(r.text, { fontSize: 15, color: theme.colors.ink })]
@@ -724,7 +729,7 @@ function addVppChunksSlide(ctx) {
     fontFace: fontSans, fontSize: 12, bold: true, color: toPptHex(theme.colors.highlight), margin: 0
   });
 
-  s.addText('反向传播沿逻辑模型块逆序回环返回：C7 → C6 → … → C4 → C3 → … → C0。', {
+  s.addText('反向传播沿逻辑模型块逆序回环返回：\n                                 C7 → C6 → … → C4 → C3 → … → C0。', {
     x: 6.38, y: 4.56, w: 6.0, h: 0.42,
     fontFace: fontSans, fontSize: 14, bold: true, color: toPptHex(theme.colors.backward), valign: 'middle', margin: 0
   });

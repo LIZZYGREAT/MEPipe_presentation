@@ -812,7 +812,60 @@ export function createComponents({ pptx, staticMode = false }) {
   }
 
   /**
-   * 绘制简洁的架构图/流程图节点框（支持标题 + 副说明）
+   * 将行内 `_{...}` 与 `^{...}` 转为 PowerPoint 原生上下标文本 runs（不混用字体、避免 Unicode 上下标错位）
+   */
+  function math(expr, opts = {}) {
+    const {
+      fontFace = fontSans,
+      fontSize,
+      bold,
+      italic,
+      color = TOKENS.colors.ink,
+      breakLine = false,
+      paraSpaceAfter
+    } = opts;
+
+    const baseOpts = {
+      fontFace,
+      ...(fontSize !== undefined ? { fontSize } : {}),
+      ...(bold !== undefined ? { bold } : {}),
+      ...(italic !== undefined ? { italic } : {}),
+      ...(color !== undefined ? { color: toPptHex(color) } : {}),
+      ...(paraSpaceAfter !== undefined ? { paraSpaceAfter } : {})
+    };
+
+    const lines = String(expr).split('\n');
+    const runs = [];
+    lines.forEach((line, li) => {
+      const isLastLine = li === lines.length - 1;
+      const lineStartIdx = runs.length;
+      const parts = line.split(/(_\{[^}]+\}|\^\{[^}]+\})/g);
+      for (const part of parts) {
+        if (!part) continue;
+        if (part.startsWith('_{') && part.endsWith('}')) {
+          runs.push({ text: part.slice(2, -1), options: { ...baseOpts, subscript: true } });
+        } else if (part.startsWith('^{') && part.endsWith('}')) {
+          runs.push({ text: part.slice(2, -1), options: { ...baseOpts, superscript: true } });
+        } else {
+          runs.push({ text: part, options: { ...baseOpts } });
+        }
+      }
+      if (runs.length === lineStartIdx) {
+        runs.push({ text: '', options: { ...baseOpts } });
+      }
+      if (!isLastLine) {
+        runs[runs.length - 1].options.breakLine = true;
+      }
+    });
+
+    if (breakLine && runs.length > 0) {
+      runs[runs.length - 1].options.breakLine = true;
+    }
+    return runs;
+  }
+
+  /**
+   * 绘制简洁的架构图/流程图节点框（支持标题 + 副说明，自动渲染 `_{}`/`^{}` 原生上下标）
    */
   function diagramBox(
     slide,
@@ -834,6 +887,7 @@ export function createComponents({ pptx, staticMode = false }) {
       radius = 0.06,
       dash = null,
       textX,
+      textY,
       textW
     } = {}
   ) {
@@ -852,52 +906,44 @@ export function createComponents({ pptx, staticMode = false }) {
     });
 
     if (title && subtitle) {
-      slide.addText(
-        [
-          {
-            text: String(title),
-            options: {
-              fontFace: fontSans,
-              fontSize: titleSize,
-              bold,
-              color: toPptHex(titleColor),
-              breakLine: true
-            }
-          },
-          {
-            text: String(subtitle),
-            options: {
-              fontFace: fontSans,
-              fontSize: subtitleSize,
-              bold: false,
-              color: toPptHex(subtitleColor)
-            }
-          }
-        ],
-        {
-          x: textX ?? x + 0.08,
-          y: y + 0.04,
-          w: textW ?? w - 0.16,
-          h: h - 0.08,
-          align: 'center',
-          valign: 'middle',
-          lineSpacingMultiple: 1.18,
-          isTextBox: true,
-          margin: 0
-        }
-      );
+      const titleRuns = math(title, {
+        fontFace: fontSans,
+        fontSize: titleSize,
+        bold,
+        color: titleColor,
+        breakLine: true
+      });
+      const subRuns = math(subtitle, {
+        fontFace: fontSans,
+        fontSize: subtitleSize,
+        bold: false,
+        color: subtitleColor
+      });
+      slide.addText([...titleRuns, ...subRuns], {
+        x: textX ?? x + 0.08,
+        y: textY ?? y + 0.04,
+        w: textW ?? w - 0.16,
+        h: h - 0.08,
+        align: 'center',
+        valign: 'middle',
+        lineSpacingMultiple: 1.18,
+        isTextBox: true,
+        margin: 0
+      });
     } else if (title) {
-      slide.addText(String(title), {
+      const titleRuns = math(title, {
+        fontFace: fontSans,
+        fontSize: titleSize,
+        bold,
+        color: titleColor
+      });
+      slide.addText(titleRuns, {
         x: textX ?? x + 0.06,
-        y: y + 0.04,
+        y: textY ?? y + 0.04,
         w: textW ?? w - 0.12,
         h: h - 0.08,
         align: 'center',
         valign: 'middle',
-        fontFace: fontSans,
-        fontSize: titleSize,
-        bold,
-        color: toPptHex(titleColor),
         isTextBox: true,
         margin: 0
       });
@@ -907,6 +953,7 @@ export function createComponents({ pptx, staticMode = false }) {
   return {
     sans,
     serif,
+    math,
     header,
     sectionDivider,
     footer,

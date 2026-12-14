@@ -294,7 +294,7 @@ function addTrainingLifecycleSlide(ctx) {
     // 层内常驻参数小框（中性深色，不随任务移动）
     components.diagramBox(s, {
       x: lx + 1.02, y: 1.82, w: 0.62, h: 0.34,
-      title: `W${i}`, fill: '#334155', border: '#1E293B', titleColor: '#FFFFFF', titleSize: 13, radius: 0.04
+      title: `W_{${i}}`, fill: '#334155', border: '#1E293B', titleColor: '#FFFFFF', titleSize: 13, radius: 0.04
     });
     // 紫色保存激活小框
     components.diagramBox(s, {
@@ -321,9 +321,8 @@ function addTrainingLifecycleSlide(ctx) {
   layerXs.forEach((lx) => {
     components.arrow(s, { x1: lx + lw / 2, y1: bwdBusY, x2: lx + lw / 2, y2: 2.62, color: theme.colors.backward, width: 1.6 });
   });
-  s.addText('反向传播（计算各层参数梯度 dW₀, dW₁, dW₂）', {
-    x: 4.3, y: 2.98, w: 4.8, h: 0.24, align: 'center',
-    fontFace: fontSans, fontSize: 13, bold: true, color: toPptHex(theme.colors.backward), margin: 0
+  s.addText(components.math('反向传播（计算各层参数梯度 dW_{0}, dW_{1}, dW_{2}）', { fontSize: 13, bold: true, color: theme.colors.backward }), {
+    x: 4.3, y: 2.98, w: 4.8, h: 0.24, align: 'center', margin: 0
   });
 
   // 优化器节点（从累计参数梯度指向更新参数，而非生成梯度）
@@ -334,17 +333,16 @@ function addTrainingLifecycleSlide(ctx) {
   });
   components.arrow(s, { x1: 9.15, y1: 3.38, x2: 11.02, y2: 3.38, color: theme.colors.weightGrad, width: 1.6 });
   s.addText('汇总各层参数梯度 dW', {
-    x: 7.2, y: 3.24, w: 2.0, h: 0.28, align: 'right', valign: 'middle',
+    x: 7.32, y: 3.24, w: 1.78, h: 0.28, align: 'right', valign: 'middle',
     fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.positive), margin: 0
   });
-  s.addText('参数 W₀/W₁/W₂ 留在各层原地，不随任务搬运', {
-    x: 1.02, y: 3.34, w: 4.8, h: 0.3,
-    fontFace: fontSans, fontSize: 13, color: toPptHex(theme.colors.inkMuted), margin: 0
+  s.addText(components.math('参数 W_{0}/W_{1}/W_{2} 留在各层原处，不随任务搬运', { fontSize: 13, color: theme.colors.inkMuted }), {
+    x: 1.02, y: 3.34, w: 4.8, h: 0.3, margin: 0
   });
 
   // 下半左：单个线性层最小数学示例（仅保留 Y=XW, G=∂L/∂Y, ∂L/∂W=XᵀG）
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 4.02, w: 5.75, h: 2.06,
+    x: 0.78, y: 4.02, w: 5.75, h: 2.3961,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.border), width: 1.1 }, rectRadius: 0.08
   });
   s.addText('为什么激活值不能算完前向就释放？（线性层示例）', {
@@ -352,24 +350,23 @@ function addTrainingLifecycleSlide(ctx) {
     fontFace: fontSans, fontSize: 16, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 1.0, y: 4.56, w: 5.3, h: 0.56,
+    x: 1.0, y: 4.5, w: 5.3, h: 0.56,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.05
   });
-  s.addText('Y = X W      |      G = ∂L / ∂Y      |      ∂L / ∂W = Xᵀ G', {
-    x: 1.06, y: 4.58, w: 5.18, h: 0.52, align: 'center', valign: 'middle',
-    fontFace: fontSans, fontSize: 16.5, bold: true, color: toPptHex(theme.colors.accent), margin: 0
+  s.addText(components.math('Y = XW      |      G = ∂L/∂Y      |      ∂L/∂W = X^{T}G', { fontSize: 16.5, bold: true, color: theme.colors.accent }), {
+    x: 1.06, y: 4.52, w: 5.18, h: 0.52, align: 'center', valign: 'middle', margin: 0
   });
   s.addText(
     '• X 是该线性层的前向输入，W 是层权重，G 是后一层反传的输出梯度。\n• 计算权重梯度仍需要此前的输入 X，因此不采用重计算时必须持续保存 X。',
     {
-      x: 1.0, y: 5.2, w: 5.3, h: 0.78,
+      x: 1.0, y: 5.2, w: 5.3, h: 1.12,
       fontFace: fontSans, fontSize: 14, color: toPptHex(theme.colors.ink), lineSpacingMultiple: 1.32, margin: 0
     }
   );
 
   // 下半右：单层输入 X 的生命周期时间轴
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 6.78, y: 4.02, w: 5.77, h: 2.06,
+    x: 6.78, y: 4.02, w: 5.77, h: 2.38,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.activation), width: 1.2 }, rectRadius: 0.08
   });
   s.addText('保存激活 X 的生命周期（时间 ───→）', {
@@ -402,11 +399,11 @@ function addTrainingLifecycleSlide(ctx) {
 
   // 底部精炼正文总结
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 6.24, w: 11.77, h: 0.62,
+    x: 0.8146, y: 6.68, w: 11.77, h: 0.62,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.06
   });
   s.addText('前向传播计算预测结果并保留反向所需的中间数据；反向传播计算梯度，优化器据此更新模型参数。激活值需保留到相关反向计算结束，而非前向结束即释放。', {
-    x: 0.98, y: 6.28, w: 11.37, h: 0.54, valign: 'middle',
+    x: 0.88, y: 6.74, w: 11.37, h: 0.54, valign: 'middle',
     fontFace: fontSans, fontSize: 15.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
 
@@ -467,8 +464,8 @@ function addMemoryModelSlide(ctx) {
     });
   });
 
-  // 静态显存分组括号标注（前 3 项）
-  s.addShape(pptx.ShapeType.line, { x: 3.68, y: 1.66, w: 0, h: 1.96, line: { color: toPptHex(theme.colors.accent), width: 1.6 } });
+  // 静态显存分组括号标注
+  s.addShape(pptx.ShapeType.line, { x: 3.47, y: 1.68, w: 0.02, h: 4.16, flipH: true, line: { color: toPptHex(theme.colors.accent), width: 1.6 } });
   s.addText('静态/长期占用口径（含混合精度主权重/缓冲）', {
     x: 0.78, y: 6.02, w: 7.3, h: 0.28,
     fontFace: fontSans, fontSize: 12.5, color: toPptHex(theme.colors.inkMuted), margin: 0
@@ -478,13 +475,13 @@ function addMemoryModelSlide(ctx) {
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.05
   });
   s.addText('已用显存 ≈ 静态占用（参数+梯度+优化器）+ 临时空间 + 激活数据  ≤  显存容量', {
-    x: 0.9, y: 6.36, w: 7.06, h: 0.48, align: 'center', valign: 'middle',
+    x: 0.78, y: 6.36, w: 7.18, h: 0.48, align: 'center', valign: 'middle',
     fontFace: fontSans, fontSize: 14.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
 
   // 右半（图 B）：决定激活显存的两个核心因素（MEPipe 优化抓手）
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 8.32, y: 1.22, w: 4.23, h: 5.64,
+    x: 8.32, y: 1.22, w: 4.3914, h: 5.64,
     fill: { color: toPptHex(theme.colors.bgSoft) }, line: { color: toPptHex(theme.colors.activation), width: 1.3 }, rectRadius: 0.08
   });
   s.addText('决定激活显存峰值的两个因素', {
@@ -531,15 +528,15 @@ function addMemoryModelSlide(ctx) {
 
   // 底部乘积关系总结框
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 8.52, y: 5.4, w: 3.84, h: 1.24,
+    x: 8.37, y: 5.4307, w: 4.27, h: 1.345,
     fill: { color: toPptHex(theme.colors.activationSoft) }, line: { color: toPptHex(theme.colors.activation), width: 1.0 }, rectRadius: 0.06
   });
   s.addText('激活显存 ≈ 单任务激活大小 × 同时驻留任务数', {
-    x: 8.62, y: 5.5, w: 3.64, h: 0.44, align: 'center', valign: 'middle',
+    x: 8.37, y: 5.5, w: 4.23, h: 0.44, align: 'center', valign: 'middle',
     fontFace: fontSans, fontSize: 14.5, bold: true, color: toPptHex(theme.colors.accent), margin: 0
   });
   s.addText('切分任务可减小前者，调整执行顺序可控制后者——这正是 MEPipe 降低峰值显存的两个方向。', {
-    x: 8.66, y: 5.96, w: 3.56, h: 0.62, align: 'center', valign: 'middle',
+    x: 8.4497, y: 5.96, w: 4.1033, h: 0.62, align: 'center', valign: 'middle',
     fontFace: fontSans, fontSize: 13.5, color: toPptHex(theme.colors.inkDark), lineSpacingMultiple: 1.28, margin: 0
   });
 
@@ -587,7 +584,7 @@ function addParallelismSlide(ctx) {
 
   cols.forEach((c, idx) => {
     s.addShape(pptx.ShapeType.roundRect, {
-      x: c.x, y: boxY, w: colW, h: boxH,
+      x: idx === 2 ? 8.87 : c.x, y: boxY, w: colW, h: boxH,
       fill: { color: toPptHex(c.highlight ? '#F3F7FC' : theme.colors.bgSoft) },
       line: { color: toPptHex(c.highlight ? theme.colors.accent : theme.colors.border), width: c.highlight ? 1.8 : 1.0 },
       rectRadius: 0.08
@@ -607,19 +604,19 @@ function addParallelismSlide(ctx) {
       line: { color: toPptHex(theme.colors.borderSubtle), width: 0.9 }
     });
     s.addText(`${c.splitDesc}\n${c.commDesc}`, {
-      x: c.x + 0.18, y: 4.3, w: colW - 0.36, h: 1.32,
+      x: idx === 1 ? 4.87 : c.x + 0.18, y: 4.3, w: idx === 1 ? 3.5662 : colW - 0.36, h: 1.32,
       fontFace: fontSans, fontSize: 14.5, color: toPptHex(theme.colors.inkDark), lineSpacingMultiple: 1.42, valign: 'top', margin: 0
     });
   });
 
   // Col 1: TP（标为“示例集合通信”）
   const tpX = cols[0].x;
-  components.diagramBox(s, { x: tpX + 0.18, y: 1.84, w: 1.46, h: 0.74, title: 'GPU 0', subtitle: 'Layer 0 权重 W₀', fill: theme.colors.forwardRamp[0], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
-  components.diagramBox(s, { x: tpX + 2.06, y: 1.84, w: 1.46, h: 0.74, title: 'GPU 1', subtitle: 'Layer 0 权重 W₁', fill: theme.colors.forwardRamp[1], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
+  components.diagramBox(s, { x: tpX + 0.18, y: 1.84, w: 1.46, h: 0.74, title: 'GPU 0', subtitle: 'Layer 0 权重 W_{0}', fill: theme.colors.forwardRamp[0], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
+  components.diagramBox(s, { x: tpX + 2.06, y: 1.84, w: 1.46, h: 0.74, title: 'GPU 1', subtitle: 'Layer 0 权重 W_{1}', fill: theme.colors.forwardRamp[1], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
   components.arrow(s, { x1: tpX + 1.66, y1: 2.21, x2: tpX + 2.04, y2: 2.21, color: theme.colors.highlight, width: 1.8, beginArrow: 'triangle', endArrow: 'triangle' });
   s.addText('示例集合通信', { x: tpX + 1.24, y: 2.66, w: 1.22, h: 0.24, align: 'center', fontFace: fontSans, fontSize: 11.5, bold: true, color: toPptHex(theme.colors.highlight), margin: 0 });
-  components.diagramBox(s, { x: tpX + 0.18, y: 3.04, w: 1.46, h: 0.74, title: 'GPU 0', subtitle: 'Layer 1 权重 W₀', fill: theme.colors.forwardRamp[0], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
-  components.diagramBox(s, { x: tpX + 2.06, y: 3.04, w: 1.46, h: 0.74, title: 'GPU 1', subtitle: 'Layer 1 权重 W₁', fill: theme.colors.forwardRamp[1], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
+  components.diagramBox(s, { x: tpX + 0.18, y: 3.04, w: 1.46, h: 0.74, title: 'GPU 0', subtitle: 'Layer 1 权重 W_{0}', fill: theme.colors.forwardRamp[0], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
+  components.diagramBox(s, { x: tpX + 2.06, y: 3.04, w: 1.46, h: 0.74, title: 'GPU 1', subtitle: 'Layer 1 权重 W_{1}', fill: theme.colors.forwardRamp[1], border: theme.colors.forward, titleSize: 14, subtitleSize: 11.5 });
   components.arrow(s, { x1: tpX + 1.66, y1: 3.41, x2: tpX + 2.04, y2: 3.41, color: theme.colors.highlight, width: 1.8, beginArrow: 'triangle', endArrow: 'triangle' });
 
   // Col 2: CP（用紫色 K/V 小框表示跨卡交换数据）
@@ -635,15 +632,15 @@ function addParallelismSlide(ctx) {
   // Col 3: PP（两条箭头清晰标明“隐藏状态”与“隐藏状态梯度”）
   const ppX = cols[2].x;
   components.diagramBox(s, { x: ppX + 0.18, y: 1.98, w: 1.24, h: 1.72, title: 'GPU 0', subtitle: 'Stage 0\nLayer 0–1', fill: theme.colors.forwardRamp[1], border: theme.colors.accent, titleSize: 14.5, subtitleSize: 12 });
-  components.diagramBox(s, { x: ppX + 2.28, y: 1.98, w: 1.24, h: 1.72, title: 'GPU 1', subtitle: 'Stage 1\nLayer 2–3', fill: theme.colors.forwardRamp[2], border: theme.colors.accent, titleColor: '#FFFFFF', subtitleColor: '#E2E8F0', titleSize: 14.5, subtitleSize: 12 });
+  components.diagramBox(s, { x: 11.2123, y: 1.98, w: 1.24, h: 1.72, textX: ppX + 2.28 + 0.08, textW: 1.24 - 0.16, title: 'GPU 1', subtitle: 'Stage 1\nLayer 2–3', fill: theme.colors.forwardRamp[2], border: theme.colors.accent, titleColor: '#FFFFFF', subtitleColor: '#E2E8F0', titleSize: 14.5, subtitleSize: 12 });
   components.arrow(s, { x1: ppX + 1.46, y1: 2.52, x2: ppX + 2.24, y2: 2.52, color: theme.colors.forward, width: 2.0 });
   components.arrow(s, { x1: ppX + 2.24, y1: 3.18, x2: ppX + 1.46, y2: 3.18, color: theme.colors.backward, width: 2.0 });
   s.addText('隐藏状态', { x: ppX + 1.42, y: 2.22, w: 0.86, h: 0.24, align: 'center', fontFace: fontSans, fontSize: 11.5, bold: true, color: toPptHex(theme.colors.forward), margin: 0 });
-  s.addText('隐藏状态梯度', { x: ppX + 1.36, y: 3.28, w: 0.98, h: 0.24, align: 'center', fontFace: fontSans, fontSize: 11, bold: true, color: toPptHex(theme.colors.backward), margin: 0 });
+  s.addText('隐藏状态梯度', { x: 10.2638, y: 3.28, w: 0.98, h: 0.24, align: 'center', fontFace: fontSans, fontSize: 11, bold: true, color: toPptHex(theme.colors.backward), margin: 0 });
 
   // 底部简洁结论 + 实际组合 DP/ZeRO 提示
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.98, w: 11.77, h: 0.84,
+    x: 0.78, y: 5.98, w: 11.77, h: 1.08,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.06
   });
   s.addText(
@@ -652,7 +649,7 @@ function addParallelismSlide(ctx) {
       components.sans('PP 将连续网络层分配给不同 GPU（Stage），仅在阶段边界传递隐藏状态与梯度，避免 TP/CP 频繁的层内跨卡通信，更适合低带宽集群。\n', { fontSize: 16, color: theme.colors.inkDark }),
       components.sans('注：实际多卡集群常同时组合数据并行（DP）与 ZeRO 分摊样本与优化器状态；此处聚焦模型并行路径的通信差异。', { fontSize: 13.5, color: theme.colors.inkMuted })
     ],
-    { x: 0.98, y: 6.04, w: 11.37, h: 0.72, lineSpacingMultiple: 1.3, valign: 'middle', isTextBox: true, margin: 0 }
+    { x: 0.98, y: 6.04, w: 11.37, h: 0.98, lineSpacingMultiple: 1.3, valign: 'middle', isTextBox: true, margin: 0 }
   );
 
   s.addNotes(

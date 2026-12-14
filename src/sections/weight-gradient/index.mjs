@@ -30,7 +30,7 @@ function addWeightGradientSlides(ctx) {
 // WG-01：静态流水线调度的剩余空闲时间（12s，§5, Fig. 7）
 // ============================================================================
 function addResidualBubblesSlide(ctx) {
-  const { pptx, theme } = ctx;
+  const { pptx, components, theme } = ctx;
   const fontSans = theme.fonts.sans;
   const fontSerif = theme.fonts.serif;
 
@@ -56,14 +56,14 @@ function addResidualBubblesSlide(ctx) {
   // Slice 0 较短条 + 空闲等待
   s.addText('Slice 0', { x: 1.02, y: 1.82, w: 1.12, h: 0.48, valign: 'middle', fontFace: fontSans, fontSize: 16.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0 });
   s.addShape(pptx.ShapeType.rect, { x: 2.22, y: 1.82, w: 5.8, h: 0.48, fill: { color: toPptHex(theme.colors.forwardRamp[1]) }, line: { color: toPptHex(theme.colors.gridLine), width: 1.0 } });
-  s.addText('注意力范围：Q₀ K₀ᵀ（仅访问本切片历史）', { x: 2.22, y: 1.82, w: 5.8, h: 0.48, align: 'center', valign: 'middle', fontFace: fontSans, fontSize: 15, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0 });
+  s.addText(components.math('注意力范围：Q_{0} K_{0}^{T}（仅访问本切片历史）', { fontSize: 15, bold: true, color: theme.colors.inkDark }), { x: 2.22, y: 1.82, w: 5.8, h: 0.48, align: 'center', valign: 'middle', margin: 0 });
   s.addShape(pptx.ShapeType.rect, { x: 8.06, y: 1.82, w: 4.2, h: 0.48, fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.highlight), width: 1.4, dashType: 'dash' } });
   s.addText('等待间隙（慢切片与跨阶段同步）', { x: 8.06, y: 1.82, w: 4.2, h: 0.48, align: 'center', valign: 'middle', fontFace: fontSans, fontSize: 14.5, bold: true, color: toPptHex(theme.colors.highlight), margin: 0 });
 
   // Slice 1 较长条
   s.addText('Slice 1', { x: 1.02, y: 2.46, w: 1.12, h: 0.48, valign: 'middle', fontFace: fontSans, fontSize: 16.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0 });
   s.addShape(pptx.ShapeType.rect, { x: 2.22, y: 2.46, w: 10.04, h: 0.48, fill: { color: toPptHex(theme.colors.forwardRamp[3]) }, line: { color: toPptHex(theme.colors.gridLine), width: 1.0 } });
-  s.addText('注意力范围：Q₁ [K₀ ; K₁]ᵀ（额外计算前序 K/V 相关性，耗时更长）', { x: 2.22, y: 2.46, w: 10.04, h: 0.48, align: 'center', valign: 'middle', fontFace: fontSans, fontSize: 15, bold: true, color: 'FFFFFF', margin: 0 });
+  s.addText(components.math('注意力范围：Q_{1} [K_{0} ; K_{1}]^{T}（额外计算前序 K/V 相关性，耗时更长）', { fontSize: 15, bold: true, color: '#FFFFFF' }), { x: 2.22, y: 2.46, w: 10.04, h: 0.48, align: 'center', valign: 'middle', margin: 0 });
 
   s.addText('说明：投影与 FFN 随单切片 Token 数线性计算，但注意力得分随已累积序列长度增长，导致不同切片总耗时并不相等。', {
     x: 1.02, y: 3.06, w: 11.24, h: 0.28,
@@ -158,7 +158,7 @@ function addTwoGradientsSlide(ctx) {
   // 上分支（橙色）：输入梯度 dX = G Wᵀ -> 传给前一层
   components.diagramBox(s, {
     x: 3.88, y: 2.3, w: 3.84, h: 1.24,
-    title: '输入（激活）梯度：  dX = G Wᵀ',
+    title: '输入（激活）梯度：  dX = GW^{T}',
     subtitle: '使用 G 和参数 W · 处于流水线关键依赖链',
     fill: theme.colors.backwardRamp[1], border: theme.colors.backward, borderWidth: 1.8, titleSize: 17.5, subtitleSize: 13.5
   });
@@ -172,7 +172,7 @@ function addTwoGradientsSlide(ctx) {
   // 下分支（绿色）：权重梯度 dW = Xᵀ G -> 累积至本轮参数更新
   components.diagramBox(s, {
     x: 3.88, y: 4.02, w: 3.84, h: 1.24,
-    title: '权重梯度任务：  dW = Xᵀ G',
+    title: '权重梯度任务：  dW = X^{T}G',
     subtitle: '使用 X 和 G（简称 W-GEMM）· 不阻塞前层反向',
     fill: '#E8F3E5', border: theme.colors.weightGrad, borderWidth: 1.8, titleColor: theme.colors.positive, titleSize: 17.5, subtitleSize: 13.5
   });
@@ -242,8 +242,8 @@ function addGemmQueueSlide(ctx) {
     fontFace: fontSans, fontSize: 16, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
   const subBlocks = [
-    { y: 2.28, label: 'Q / K / V 投影', sub: '含 W_Q, W_K, W_V' },
-    { y: 3.16, label: 'Attention 输出投影', sub: '含 W_O（经注意力反向）' },
+    { y: 2.28, label: 'Q / K / V 投影', sub: '含 W_{Q}, W_{K}, W_{V}' },
+    { y: 3.16, label: 'Attention 输出投影', sub: '含 W_{O}（经注意力反向）' },
     { y: 4.04, label: 'FFN 线性层', sub: '含多组前馈权重矩阵' }
   ];
   subBlocks.forEach((sb) => {
@@ -255,9 +255,8 @@ function addGemmQueueSlide(ctx) {
       x: 0.98, y: sb.y + 0.06, w: 2.12, h: 0.32, align: 'center',
       fontFace: fontSans, fontSize: 13.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
     });
-    s.addText(sb.sub, {
-      x: 0.98, y: sb.y + 0.38, w: 2.12, h: 0.26, align: 'center',
-      fontFace: fontSans, fontSize: 11.5, color: toPptHex(theme.colors.inkMuted), margin: 0
+    s.addText(components.math(sb.sub, { fontSize: 11.5, color: theme.colors.inkMuted }), {
+      x: 0.98, y: sb.y + 0.38, w: 2.12, h: 0.26, align: 'center', margin: 0
     });
   });
 
@@ -271,9 +270,9 @@ function addGemmQueueSlide(ctx) {
 
   // 2b. 中左：具体示例 GEMM 任务（对应各自梯度就绪后生成）
   const gemms = [
-    { y: 2.62, title: '示例 GEMM：dW_Q = Xᵢᵀ dQᵢ', sub: '待 Attention 反向输出 dQᵢ 就绪' },
-    { y: 3.48, title: '示例 GEMM：dW_O = Oᵢᵀ dYᵢ', sub: '由本层输出梯度 dYᵢ 与 Oᵢ 构成' },
-    { y: 4.34, title: '示例 GEMM：dW_FFN,up …', sub: '及 QKV / FFN 其余矩阵乘法任务' }
+    { y: 2.62, title: '示例 GEMM：dW_{Q} = X_{i}^{T} dQ_{i}', sub: '待 Attention 反向输出 dQ_{i} 就绪' },
+    { y: 3.48, title: '示例 GEMM：dW_{O} = O_{i}^{T} dY_{i}', sub: '由本层输出梯度 dY_{i} 与 O_{i} 构成' },
+    { y: 4.34, title: '示例 GEMM：dW_{FFN,up} …', sub: '及 QKV / FFN 其余矩阵乘法任务' }
   ];
   gemms.forEach((gm, idx) => {
     components.diagramBox(s, {
@@ -296,12 +295,12 @@ function addGemmQueueSlide(ctx) {
     x: 7.08, y: 2.74, w: 2.22, h: 0.62, align: 'center',
     fontFace: fontSans, fontSize: 16, bold: true, color: toPptHex(theme.colors.positive), margin: 0
   });
-  ['W₁', 'W₂', 'W₃'].forEach((w, idx) => {
+  ['W_{1}', 'W_{2}', 'W_{3}'].forEach((w, idx) => {
     s.addShape(pptx.ShapeType.roundRect, {
       x: 7.16 + idx * 0.7, y: 3.54, w: 0.62, h: 0.56,
       fill: { color: toPptHex(theme.colors.weightGrad) }, line: { color: toPptHex(theme.colors.gridLine), width: 1.0 }, rectRadius: 0.05
     });
-    s.addText(w, { x: 7.16 + idx * 0.7, y: 3.54, w: 0.62, h: 0.56, align: 'center', valign: 'middle', fontFace: fontSans, fontSize: 14, bold: true, color: 'FFFFFF', margin: 0 });
+    s.addText(components.math(w, { fontSize: 14, bold: true, color: '#FFFFFF' }), { x: 7.16 + idx * 0.7, y: 3.54, w: 0.62, h: 0.56, align: 'center', valign: 'middle', margin: 0 });
   });
   s.addText('在本 Worker 本地排队\n按需逐个出队执行', {
     x: 7.08, y: 4.28, w: 2.22, h: 0.54, align: 'center',
@@ -332,9 +331,9 @@ function addGemmQueueSlide(ctx) {
   s.addText(
     [
       components.sans('核心机制：', { bold: true, fontSize: 16.5, color: theme.colors.accent }),
-      components.sans('GPU 等待下一份通信数据时，可以完成本地队列中的部分矩阵乘法（GEMM）；任务粒度越细，越容易利用短小的空闲窗口。\n', { fontSize: 16, color: theme.colors.inkDark }),
+      components.sans('GPU 等待下一份通信数据时，可以完成本地队列中的部分矩阵乘法（GEMM）；任务粒度越细，越容易利用短小的空闲窗口。', { fontSize: 16, color: theme.colors.inkDark, breakLine: true }),
       components.sans('实现说明：', { bold: true, fontSize: 15, color: theme.colors.inkMuted }),
-      components.sans('各任务需等待对应梯度就绪后入队（如 dW_Q 需 Attention 反向产出 dQᵢ，早期 K/V 还需累加后序切片贡献；实际实现中 QKV 或 FFN 可能融合为单个或多个 GEMM）。', { fontSize: 14, color: theme.colors.inkMuted })
+      ...components.math('各任务需等待对应梯度就绪后入队（如 dW_{Q} 需 Attention 反向产出 dQ_{i}，早期 K/V 还需累加后序切片贡献；实际实现中 QKV 或 FFN 可能融合为单个或多个 GEMM）。', { fontSize: 14, color: theme.colors.inkMuted })
     ],
     { x: 1.0, y: 5.44, w: 11.35, h: 1.22, lineSpacingMultiple: 1.32, valign: 'middle', isTextBox: true, margin: 0 }
   );
