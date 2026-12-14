@@ -215,7 +215,7 @@ function addEfficiencyAndCostSlide(ctx) {
     }
   });
 
-  s.addText('注：小批量用于模拟更大规模集群的每卡工作量，实际测试规模均为 64 张卡（不代表千卡实测）；全文统一采用 Fig. 8 与摘要的 1.68×。', {
+  s.addText('注：小批量用于模拟更大规模集群的每卡工作量，实际测试规模均为 64 张卡。', {
     x: 1.02, y: 5.76, w: 5.26, h: 0.78,
     fontFace: fontSans, fontSize: 13, color: toPptHex(theme.colors.inkMuted), lineSpacingMultiple: 1.3, margin: 0
   });
@@ -225,7 +225,7 @@ function addEfficiencyAndCostSlide(ctx) {
     x: 6.8, y: 1.24, w: 5.75, h: 5.44,
     fill: { color: '#F3F7FC' }, line: { color: toPptHex(theme.colors.accent), width: 1.4 }, rectRadius: 0.08
   });
-  s.addText('硬件采购成本对照（呼应开场 · Llama 13B, GBS=128）', {
+  s.addText('硬件采购成本对照（Llama 13B, GBS=128）', {
     x: 7.04, y: 1.4, w: 5.3, h: 0.36,
     fontFace: fontSans, fontSize: 17.5, bold: true, color: toPptHex(theme.colors.accent), margin: 0
   });
@@ -257,7 +257,7 @@ function addEfficiencyAndCostSlide(ctx) {
   });
 
   s.addText(
-    '核心结论：在相近的迭代时间下，64 卡 RTX 4090 集群的整机采购价仅为 32 卡 A100 集群的约四成（此为论文时期采购成本口径，不含电费与运维等全生命周期 TCO）。',
+    '核心结论：在相近的迭代时间下，64 卡 RTX 4090 集群的整机采购价仅为 32 卡 A100 集群的约四成。',
     {
       x: 7.04, y: 5.56, w: 5.27, h: 0.96,
       fontFace: fontSans, fontSize: 14.5, color: toPptHex(theme.colors.ink), lineSpacingMultiple: 1.32, margin: 0

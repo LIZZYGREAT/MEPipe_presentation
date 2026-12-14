@@ -330,7 +330,7 @@ function addDynamicScheduleAnimationSlide(ctx) {
     id: 'weight-gradient-animation',
     layout: 'diagram',
     badge: SEC_BADGE,
-    title: '细粒度权重梯度的动态调度过程（局部示意）',
+    title: '细粒度权重梯度的动态调度过程',
     source: '§5 · Fig. 7（2-Stage 局部教学示意）',
     seconds: 18
   });

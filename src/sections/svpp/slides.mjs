@@ -300,7 +300,7 @@ function addSliceDepsSlide(ctx) {
   });
 
   s.addText('实线：跨 Stage 隐藏状态 / 梯度依赖      虚线：同 Stage 内切片 K/V 与 K/V 梯度贡献依赖', {
-    x: 0.78, y: 6.32, w: 7.3, h: 0.34,
+    x: 0.65, y: 6.32, w: 7.41, h: 0.34,
     fontFace: fontSans, fontSize: 13.5, bold: true, color: toPptHex(theme.colors.inkMuted), margin: 0
   });
 

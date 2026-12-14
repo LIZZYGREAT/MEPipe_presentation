@@ -729,7 +729,7 @@ function addParallelismSlide(ctx) {
   const boxY = 1.24;
   const boxH = 2.68;
 
-  cols.forEach((c) => {
+  cols.forEach((c, idx) => {
     s.addShape(pptx.ShapeType.roundRect, {
       x: c.x, y: boxY, w: colW, h: boxH,
       fill: { color: toPptHex(c.highlight ? '#F3F7FC' : theme.colors.bgSoft) },
@@ -737,11 +737,11 @@ function addParallelismSlide(ctx) {
       rectRadius: 0.08
     });
     s.addText(c.title, {
-      x: c.x + 0.16, y: boxY + 0.1, w: 2.0, h: 0.34,
+      x: idx === 1 ? 4.87 : c.x + 0.16, y: boxY + 0.1, w: idx === 1 ? 1.61 : 2.0, h: 0.34,
       fontFace: fontSans, fontSize: 17.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
     });
     s.addText(c.tag, {
-      x: c.x + 1.55, y: boxY + 0.12, w: 2.02, h: 0.3, align: 'right',
+      x: idx === 1 ? 6.478 : c.x + 1.55, y: boxY + 0.12, w: 2.02, h: 0.3, align: 'right',
       fontFace: fontSans, fontSize: 13, bold: true, color: toPptHex(c.tagColor), margin: 0
     });
   });
