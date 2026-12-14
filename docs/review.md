@@ -1,35 +1,35 @@
 # 汇报验收与返修记录
 
-基于 `docs/MEPipe_PPT_revision_plan.md` 与 `docs/notes/` 新增前置资料完成全量重构后的核查记录。严格区分**已执行的自动化校验**与**待人工完成的 PowerPoint 放映及试讲验证**。
+基于 `docs/MEPipe_PPT_refinement_plan_v2.md`（第二轮精修方案）与 `docs/notes/` 资料完成全量精修后的核查记录。严格区分**已执行的自动化校验**与**待人工完成的 PowerPoint 放映及试讲验证**。
 
-## 一、内容与结构验收（对照修订方案 P0/P1）
+## 一、内容与结构验收（对照第二轮精修方案 v2）
 
-- [x] 第一章（6 页，108 s）：整合封面与 4 板块主线概览，删去独立空白目录与过渡页；明确解释参数、梯度、优化器状态、激活值及 `Y=XW` 前反向关系；三幅结构图对比 TP/CP/PP；1F1B 与 TeraPipe 统一教学配置 `p=4, n=4` 并保留文字规则。
-- [x] 第二章（6 页，125 s）：先区分 Layer / Stage / Slice 与单层因果注意力 K/V 本地复用，再给出 Stage 粒度依赖图、三步静态调度规则、同配置 Fig. 4(a) 对比动画（`8 块 → 5 块`）、8 层 4 卡 VPP `L3→L4` 回环依赖及显存预算与三步生成流程。
-- [x] 第三章（5 页，90 s）：阐明切片不均衡与尾部空闲来源；用分叉数据流图区分输入梯度 `G Wᵀ` 与权重梯度 `Xᵀ G` 并明确区分 Zero Bubble 与 MEPipe 的贡献；展示独立 GEMM 与本地待执行队列；重做 2-Stage 局部时间窗口动态队列动画，明确延迟 W 延长 `X, G` 驻留的显存代价；串联 §6 系统三组件架构。
-- [x] 第四章（4 页，62 s，全静态）：移除原实验视频依赖；Llama 34B 单卡 24 GB / 约 5 GB 激活预算静态对照；从论文 PDF 矢量提取 Figs. 11–12 真实 8-Stage trace 静态对照（主数字仅保留 `+9.4%`）；端到端加速统一采用 `1.68×`（备注记录 §7.2 `1.86×` 不一致）与采购成本口径说明；以两级调度回顾、三组 OS 课程映射和适用边界作为正式结束页。
-- [x] 讲稿与累计时间：已同步更新全部 21 页 `slide.addNotes()`、各板块 `notes.md` 与连续讲稿 [docs/notes/speaker-script.md](notes/speaker-script.md)（累计 `0:00–6:25`，含换页与交接约 `6:40–6:50`，不超过 420 s 硬上限），清除旧版错误计时。
+- [x] 第一章（7 页，118 s）：将原训练/显存页拆分为 `background-training-data`（静态参数 `W0/W1/W2` + `Y=XW` + 激活生命周期条）与新增独立机制图 `background-memory-model`（分层显存容量 + 两因素乘积模型）；前移 `background-parallelism`（TP/CP/PP）至 `background-activation-lifecycle` 之前；微调 `background-hardware` 表头与 `background-schedules` 面积可比说明。
+- [x] 第二章（7 页，126 s）：新增 `svpp-attention-arch` 独立机制图（横向 `Xᵢ→Q/K/V→Score→Mask/Softmax→Oᵢ→Yᵢ`、中性深色共享参数、紫色虚线同层历史 K/V、两切片对比）；放大 `svpp-slice-layer-arch` 并去除重复小图；`svpp-slice-deps` 标清 `∂K₀, ∂V₀ 的额外贡献`；`svpp-core-rules` 与 `svpp-memory-budget` 回扣 BG-04 显存配色与两因素；修正 `svpp-schedule-animation` 及动画文案的 `t=8 启动首次反向、t=9 完工释放` 精确时序。
+- [x] 第三章（6 页，83 s）：`weight-gradient-bubbles` 直接复用 SV-01 两切片 `Q₀K₀ᵀ` vs `Q₁[K₀;K₁]ᵀ`；`weight-gradient-two-grads` 统一“后一层反传的输出梯度 G”并区分中性深色参数 `W` 与绿色任务 `W-GEMM`；`weight-gradient-gemm-queue` 对齐 SV-01 Block 并给出具体示例 `dW_Q / dW_O / dW_FFN,up`；修复 `weight-gradient-schedule` 动画中 Stage 1/2 跨阶段箭头与文字重叠（新增 36 px 独立白色跨阶段通信通道与偏移胶囊）；将原第 17 页拆为 `weight-gradient-memory-cost`（立即算 W vs 延迟算 W 生命周期对照图）与 `weight-gradient-system`（离线准备 vs 运行时执行极简流程图）。
+- [x] 第四章（4 页，53 s，全静态）：`evaluation-memory-budget` 补全 `GBS=128` 并将 19 GB 改标为“其他占用与预留（估算）”、将 DAPPLE 措辞调整为“论文中 DAPPLE 采用 CP=2 与激活重计算”；`evaluation-weight-ablation` 确认采用 PDF 矢量提取的 Figs. 11–12 实测 trace 重绘并保留唯一主指标 `+9.4%`；`evaluation-efficiency-cost` 明确论文时期采购价口径与 `1.68× / 1.86×` 备注；`evaluation-os-summary` 将局限精简为三个短语并以单一总结句收束全篇。
+- [x] 讲稿与累计时间：已同步更新全部 24 页 `slide.addNotes()`、各板块 `notes.md` 与连续讲稿 [docs/notes/speaker-script.md](notes/speaker-script.md)（累计 `0:00–6:20`，含换页与交接约 `6:35–6:45`，不超过 420 s 硬上限）。
 
 ## 二、自动化检查与构建验证
 
-- [x] `npm run check`：四板块顺序、21 页 ID、来源、385 s 时间预算全部通过（0 errors）。
-- [x] 语义调度验证器（`validateSceneSchedule`）：已覆盖全部正式动画场景（`bg-1f1b`、`bg-terapipe`、`svpp-fig4a`、`svpp-terapipe`、`fig5a/b/c`、`fig6`、`wg-local`），并通过 6 类反例回归测试（缺失 Slice B、同级 B 逆序颠倒、VPP 回环违例、W 未就绪提前启动、跨 Worker 错误出队、W 完成前过早释放激活/梯度）。
-- [x] 动画渲染与媒体校验：3 段核心动画（`bg-existing-schedules` 9.0 s、`svpp-fig4a-contrast` 14.0 s、`weight-gradient-schedule` 11.5 s，共 34.5 s）均完成 Playwright 逐帧渲染、FFmpeg H.264 / `yuv420p` / 30 FPS 编码与 `ffprobe` 校验，并人工检查了全部封面帧、静态代表帧及实测 trace 图的文字可读性与对齐。
-- [x] 全量构建：`dist/MEPipe.pptx`（内嵌视频版）与 `dist/MEPipe_static.pptx`（静态代表图版）均生成成功。
+- [x] `npm run check`：四板块顺序、24 页 ID、来源、380 s 时间预算全部通过（0 errors）。
+- [x] 语义调度验证器（`validateSceneSchedule`）：已覆盖全部正式动画场景，并通过 6 类反例回归测试。
+- [x] 动画渲染与媒体校验：3 段核心动画（`bg-existing-schedules` 9.0 s、`svpp-fig4a-contrast` 14.0 s、`weight-gradient-schedule` 11.5 s，共 34.5 s）均完成 Playwright 逐帧渲染、FFmpeg H.264 / `yuv420p` / 30 FPS 编码与 `ffprobe` 校验；已逐图目视核查修改后的 `svpp-fig4a-contrast` 与 `weight-gradient-schedule` 封面帧/静态代表帧，确认跨阶段箭头与文字零重叠。
+- [x] 全量构建：`dist/MEPipe.pptx`（内嵌视频版，24 页）与 `dist/MEPipe_static.pptx`（静态代表图版，24 页）均生成成功。
 - [x] `git diff --check`：无空白符格式错误。
 
 ## 三、待人工完成的最终验收项（尚未执行）
 
-- [ ] 在 Windows Microsoft PowerPoint 桌面版中逐页放映 `dist/MEPipe.pptx`，核查字体显示（`Noto Sans SC` / `Noto Serif SC`）、各页排版及 3 段内嵌视频的点击播放、暂停与结束状态。
+- [ ] 在 Windows Microsoft PowerPoint 桌面版中逐页放映 `dist/MEPipe.pptx`，核查字体显示（`Noto Sans SC` / `Noto Serif SC`）、全部 24 页排版（特别是新增的 BG-04、SV-01、WG-05、WG-06 机制图）及 3 段内嵌视频的点击播放、暂停与结束状态。
 - [ ] 将 `dist/MEPipe.pptx` 移动至无媒体素材的独立目录并在断网状态下验证离线播放。
 - [ ] 由 PowerPoint 桌面版导出静态 PDF 备份（基于 `dist/MEPipe_static.pptx`），抽检每页离线静态可读性。
-- [ ] A / B 两位汇报者完成至少一次连续试讲并实际计时（目标含换页和视频 6:30–6:55，不超过 7:00）。
+- [ ] A / B 两位汇报者完成至少一次连续试讲并实际计时（目标含换页和视频 6:30–6:50，不超过 7:00）。
 
 ## 四、最终发布记录
 
 | 项目 | 实际结果 |
 |---|---|
-| 成品页数与时间预算 | 21 页 · 385 s 核心讲解（含 3 段动画共 34.5 s） |
+| 成品页数与时间预算 | 24 页 · 380 s 核心讲解（含 3 段动画共 34.5 s） |
 | 自动化构建产物 | `dist/MEPipe.pptx`、`dist/MEPipe_static.pptx`（本地生成，不入 Git） |
 | 连续讲稿与答辩材料 | `docs/notes/speaker-script.md` |
 | PowerPoint 桌面版放映验证 | 待人工在 Windows PowerPoint 执行 |
