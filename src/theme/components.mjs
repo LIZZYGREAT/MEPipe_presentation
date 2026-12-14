@@ -46,12 +46,14 @@ export function createComponents({ pptx, staticMode = false }) {
     };
   }
 
-  function header(slide, { title, titleRuns, badge, subtitle } = {}) {
+  function header(slide, { title, titleRuns, badge, subtitle, titleX, titleY } = {}) {
     if (!title && (!Array.isArray(titleRuns) || titleRuns.length === 0)) return;
     const content =
       Array.isArray(titleRuns) && titleRuns.length > 0
         ? titleRuns
         : String(title);
+    const tx = titleX ?? TOKENS.slide.contentX;
+    const ty = titleY ?? TOKENS.slide.headerY;
 
     if (badge) {
       slide.addText(String(badge), {
@@ -71,8 +73,8 @@ export function createComponents({ pptx, staticMode = false }) {
     }
 
     slide.addText(content, {
-      x: TOKENS.slide.contentX,
-      y: TOKENS.slide.headerY,
+      x: tx,
+      y: ty,
       w: TOKENS.slide.contentW,
       h: 0.56,
       fontFace: fontSans,
@@ -87,7 +89,7 @@ export function createComponents({ pptx, staticMode = false }) {
     if (subtitle) {
       slide.addText(String(subtitle), {
         x: TOKENS.slide.contentX,
-        y: TOKENS.slide.headerY + 0.56,
+        y: ty + 0.56,
         w: TOKENS.slide.contentW,
         h: 0.26,
         fontFace: fontSans,
@@ -179,7 +181,24 @@ export function createComponents({ pptx, staticMode = false }) {
    */
   function callout(
     slide,
-    { title, body, x, y, w, h, accent = TOKENS.colors.accent, fill = TOKENS.colors.surfaceMuted } = {}
+    {
+      title,
+      body,
+      x,
+      y,
+      w,
+      h,
+      accent = TOKENS.colors.accent,
+      fill = TOKENS.colors.surfaceMuted,
+      titleX,
+      titleY,
+      titleW,
+      titleH,
+      bodyX,
+      bodyY,
+      bodyW,
+      bodyH
+    } = {}
   ) {
     slide.addShape(pptx.ShapeType.roundRect, {
       x,
@@ -193,10 +212,10 @@ export function createComponents({ pptx, staticMode = false }) {
 
     if (title) {
       slide.addText(title, {
-        x: x + 0.26,
-        y: y + 0.18,
-        w: w - 0.52,
-        h: 0.42,
+        x: titleX ?? x + 0.26,
+        y: titleY ?? y + 0.18,
+        w: titleW ?? w - 0.52,
+        h: titleH ?? 0.42,
         fontFace: fontSans,
         fontSize: 21,
         bold: true,
@@ -208,14 +227,14 @@ export function createComponents({ pptx, staticMode = false }) {
     }
 
     if (body) {
-      const bodyY = title ? y + 0.66 : y + 0.2;
-      const bodyH = title ? h - 0.84 : h - 0.4;
+      const calcBodyY = bodyY ?? (title ? y + 0.66 : y + 0.2);
+      const calcBodyH = bodyH ?? (title ? h - 0.84 : h - 0.4);
       const runs = Array.isArray(body) ? body : [{ text: String(body) }];
       slide.addText(runs, {
-        x: x + 0.26,
-        y: bodyY,
-        w: w - 0.52,
-        h: bodyH,
+        x: bodyX ?? x + 0.26,
+        y: calcBodyY,
+        w: bodyW ?? w - 0.52,
+        h: calcBodyH,
         fontFace: fontSans,
         fontSize: 19,
         color: toPptHex(TOKENS.colors.ink),
@@ -813,7 +832,9 @@ export function createComponents({ pptx, staticMode = false }) {
       subtitleSize = 14,
       bold = true,
       radius = 0.06,
-      dash = null
+      dash = null,
+      textX,
+      textW
     } = {}
   ) {
     const lineOpt = border
@@ -854,9 +875,9 @@ export function createComponents({ pptx, staticMode = false }) {
           }
         ],
         {
-          x: x + 0.08,
+          x: textX ?? x + 0.08,
           y: y + 0.04,
-          w: w - 0.16,
+          w: textW ?? w - 0.16,
           h: h - 0.08,
           align: 'center',
           valign: 'middle',
@@ -867,9 +888,9 @@ export function createComponents({ pptx, staticMode = false }) {
       );
     } else if (title) {
       slide.addText(String(title), {
-        x: x + 0.06,
+        x: textX ?? x + 0.06,
         y: y + 0.04,
-        w: w - 0.12,
+        w: textW ?? w - 0.12,
         h: h - 0.08,
         align: 'center',
         valign: 'middle',

@@ -63,7 +63,7 @@ function addMemorySignificanceSlide(ctx) {
     fontFace: fontSans, fontSize: 15.5, bold: true, color: 'FFFFFF', margin: 0
   });
 
-  s.addText('注：约 5 GB 是论文在 Llama 34B、PP=16 实验中报告的剩余激活预算，并非所有模型与硬件的固定划分。', {
+  s.addText('注：约 5 GB 是论文在 Llama 34B、PP=16 实验中报告的剩余激活预算。', {
     x: 0.78, y: 2.72, w: 11.77, h: 0.3,
     fontFace: fontSans, fontSize: 13.5, color: toPptHex(theme.colors.inkMuted), margin: 0
   });
@@ -71,6 +71,7 @@ function addMemorySignificanceSlide(ctx) {
   // 中部：DAPPLE vs MEPipe 两列对比
   components.callout(s, {
     x: 0.78, y: 3.22, w: 5.7, h: 2.28,
+    bodyX: 0.9, bodyW: 5.402, bodyH: 1.274,
     title: '基线 DAPPLE：CP = 2 + 激活重计算',
     accent: theme.colors.highlight,
     fill: '#FEF6F5',
@@ -82,11 +83,12 @@ function addMemorySignificanceSlide(ctx) {
 
   components.callout(s, {
     x: 6.85, y: 3.22, w: 5.7, h: 2.28,
-    title: 'MEPipe：SPP = 16，无需激活重计算（1.22× 加速）',
+    titleY: 3.34, titleH: 0.48,
+    title: 'MEPipe：SPP = 16，无需激活重计算',
     accent: theme.colors.positive,
     fill: '#F3FAF1',
     body: [
-      components.sans('• 将样本切分为 16 个 Slice，并按剩余预算选择满足显存限制的 SVPP 调度变体。\n', { fontSize: 16, color: theme.colors.inkDark }),
+      components.sans('• 将样本切分为 16 个 Slice，并按剩余预算选择满足显存限制的 SVPP 调度变体。', { fontSize: 16, color: theme.colors.inkDark, breakLine: true }),
       components.sans('• 收益：在不开启激活重计算、不引入 CP 跨卡通信的前提下完成训练，相对 DAPPLE 获得 ', { fontSize: 16, color: theme.colors.inkDark }),
       components.sans('1.22×', { bold: true, fontSize: 18, color: theme.colors.positive }),
       components.sans(' 迭代加速。', { fontSize: 16, color: theme.colors.inkDark })
@@ -177,7 +179,7 @@ function addEfficiencyAndCostSlide(ctx) {
     fill: { color: toPptHex(theme.colors.bgSoft) }, line: { color: toPptHex(theme.colors.border), width: 1.0 }, rectRadius: 0.08
   });
   s.addText('端到端迭代加速（64 张 RTX 4090 · Llama 13B）', {
-    x: 1.02, y: 1.4, w: 5.3, h: 0.36,
+    x: 0.993, y: 1.4, w: 5.537, h: 0.36,
     fontFace: fontSans, fontSize: 17.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
   s.addText('相对各批大小下最快基线（DAPPLE）的迭代加速比', {
@@ -245,8 +247,13 @@ function addEfficiencyAndCostSlide(ctx) {
     });
     s.addText(cl.name, { x: 7.24, y: cy + 0.14, w: 2.8, h: 0.36, fontFace: fontSans, fontSize: 18, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0 });
     s.addText(cl.time, { x: 10.1, y: cy + 0.14, w: 2.0, h: 0.36, align: 'right', fontFace: fontSans, fontSize: 17, bold: true, color: toPptHex(theme.colors.accent), margin: 0 });
-    s.addShape(pptx.ShapeType.rect, { x: 7.24, y: cy + 0.68, w: 3.15 * cl.costFrac, h: 0.34, fill: { color: toPptHex(cl.fill) }, line: { type: 'none' } });
-    s.addText(cl.costLabel, { x: 7.24 + 3.15 * cl.costFrac + 0.14, y: cy + 0.64, w: 2.1, h: 0.42, valign: 'middle', fontFace: fontSans, fontSize: 16, bold: true, color: toPptHex(cl.textCol), margin: 0 });
+    const barX = i === 0 ? 7.065 : 7.24;
+    const barY = i === 0 ? cy + 0.66 : cy + 0.68;
+    const lblX = i === 0 ? 10.24 : barX + 3.15 * cl.costFrac + 0.14;
+    const lblY = i === 0 ? cy + 0.62 : cy + 0.64;
+    const lblW = i === 0 ? 2.342 : 2.1;
+    s.addShape(pptx.ShapeType.rect, { x: barX, y: barY, w: 3.15 * cl.costFrac, h: 0.34, fill: { color: toPptHex(cl.fill) }, line: { type: 'none' } });
+    s.addText(cl.costLabel, { x: lblX, y: lblY, w: lblW, h: 0.42, valign: 'middle', fontFace: fontSans, fontSize: 16, bold: true, color: toPptHex(cl.textCol), margin: 0 });
   });
 
   s.addText(
@@ -286,6 +293,7 @@ function addOsSummarySlide(ctx) {
 
   components.diagramBox(s, {
     x: 0.78, y: 1.6, w: 4.55, h: 1.04,
+    textX: 0.85, textW: 4.47,
     title: '上层：SVPP 静态切片级调度',
     subtitle: '编排 F / B 任务执行顺序，控制同时驻留的激活块数量',
     fill: theme.colors.forwardRamp[0], border: theme.colors.forward, borderWidth: 1.4, titleSize: 16, subtitleSize: 13.5
@@ -300,8 +308,9 @@ function addOsSummarySlide(ctx) {
 
   components.diagramBox(s, {
     x: 10.56, y: 1.6, w: 1.99, h: 1.04,
+    textW: 1.843,
     title: '共同约束',
-    subtitle: '计算依赖 +\n显存预算',
+    subtitle: '计算依赖 +显存预算',
     fill: theme.colors.activationSoft, border: theme.colors.activation, borderWidth: 1.4, titleSize: 15.5, subtitleSize: 13
   });
   components.arrow(s, { x1: 10.53, y1: 2.12, x2: 10.3, y2: 2.12, color: theme.colors.activation, width: 1.6 });
@@ -315,8 +324,8 @@ function addOsSummarySlide(ctx) {
   components.table(s, {
     x: 0.78,
     y: 3.26,
-    w: 11.77,
-    colW: [4.25, 7.52],
+    w: 12.287,
+    colW: [4.437, 7.85],
     rowH: 0.56,
     fontSize: 17,
     headers: ['操作系统课程知识', 'MEPipe 论文中的实际体现'],
@@ -338,7 +347,7 @@ function addOsSummarySlide(ctx) {
 
   // 底部：适用边界与局限性（§7.3, §9）
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.76, w: 11.77, h: 0.98,
+    x: 0.78, y: 6.03, w: 11.77, h: 0.98,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { color: toPptHex(theme.colors.border), width: 1.0 }, rectRadius: 0.06
   });
   s.addText(
@@ -346,7 +355,7 @@ function addOsSummarySlide(ctx) {
       components.sans('适用边界与现实挑战（§7.3, §9）：', { bold: true, fontSize: 15.5, color: theme.colors.inkDark }),
       components.sans('过细切片会降低 GEMM/FlashAttention 等算子效率；VPP 会增加跨卡通信次数；延迟 W 会增加数据驻留显存；大规模消费级 GPU 集群还面临功耗、FP16 数值稳定性与硬件可靠性问题。', { fontSize: 15, color: theme.colors.ink })
     ],
-    { x: 1.0, y: 5.84, w: 11.35, h: 0.82, valign: 'middle', lineSpacingMultiple: 1.32, isTextBox: true, margin: 0 }
+    { x: 0.99, y: 6.11, w: 11.35, h: 0.82, valign: 'middle', lineSpacingMultiple: 1.32, isTextBox: true, margin: 0 }
   );
 
   s.addNotes(

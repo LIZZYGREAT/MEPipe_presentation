@@ -98,7 +98,9 @@ function addCoverSlide(ctx) {
   roadmap.forEach((item, idx) => {
     const rx = 0.92 + idx * 2.93;
     const ry = 4.46;
-    const rw = 2.75;
+    const rw = idx === 1 ? 2.79 : 2.75;
+    const subX = idx === 1 ? rx + 0.053 : rx + 0.14;
+    const subW = idx === 0 ? 2.557 : idx === 1 ? 2.79 : rw - 0.28;
     s.addShape(pptx.ShapeType.roundRect, {
       x: rx,
       y: ry,
@@ -111,7 +113,7 @@ function addCoverSlide(ctx) {
     s.addText(`${item.num}  ${item.name}`, {
       x: rx + 0.14,
       y: ry + 0.14,
-      w: rw - 0.28,
+      w: 2.47,
       h: 0.34,
       fontFace: fontSans,
       fontSize: 15.5,
@@ -121,9 +123,9 @@ function addCoverSlide(ctx) {
       margin: 0
     });
     s.addText(item.sub, {
-      x: rx + 0.14,
+      x: subX,
       y: ry + 0.52,
-      w: rw - 0.28,
+      w: subW,
       h: 0.34,
       fontFace: fontSans,
       fontSize: 13,
@@ -189,6 +191,8 @@ function addHardwareSlide(ctx) {
     layout: 'content',
     badge: SEC_BADGE,
     title: '研究背景：低成本 GPU 受限于显存与通信带宽',
+    titleX: 0.735,
+    titleY: 0.58,
     source: '§1 · Table 9',
     seconds: 18
   });
@@ -198,8 +202,8 @@ function addHardwareSlide(ctx) {
     {
       x: 0.78,
       y: 1.24,
-      w: 11.77,
-      h: 0.74,
+      w: 11.945,
+      h: 0.86,
       fontFace: fontSans,
       fontSize: 20,
       color: toPptHex(theme.colors.ink),
@@ -387,10 +391,10 @@ function addTrainingDataSlide(ctx) {
     seconds: 22
   });
 
-  // 左半：三层简化网络训练数据流架构图（含前向、反向、优化器更新 + 单层放大）
-  s.addText('三层简化网络的一次训练迭代', {
+  // 左半：简化网络训练数据流架构图（含前向、反向、优化器更新 + 单层放大）
+  s.addText('简化网络的一次训练迭代', {
     x: 0.78,
-    y: 1.24,
+    y: 1.088,
     w: 6.8,
     h: 0.34,
     fontFace: fontSans,
@@ -435,17 +439,18 @@ function addTrainingDataSlide(ctx) {
     components.arrow(s, { x1: lx + 0.56, y1: 2.86, x2: lx + 0.56, y2: 2.48, color: theme.colors.backward, width: 1.5 });
   });
   s.addText('反向传播 B（梯度回传，计算各层参数梯度）', {
-    x: 2.2, y: 2.92, w: 4.5, h: 0.24, align: 'center',
+    x: 0.95, y: 2.96, w: 4.5, h: 0.24, align: 'center',
     fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.backward), margin: 0
   });
 
   // 优化器节点与参数更新箭头
   components.diagramBox(s, {
-    x: 2.38, y: 3.32, w: 3.64, h: 0.56,
+    x: 2.329, y: 3.32, w: 4.06, h: 0.56,
+    textX: 2.44, textW: 3.74,
     title: '优化器（Adam）汇总梯度 → 更新参数 W',
     fill: '#EEF6EB', border: theme.colors.weightGrad, titleColor: theme.colors.positive, titleSize: 14.5
   });
-  components.arrow(s, { x1: 4.12, y1: 2.86, x2: 4.12, y2: 3.30, color: theme.colors.weightGrad, width: 1.5, dash: 'dash' });
+  components.arrow(s, { x1: 4.829, y1: 2.86, x2: 4.829, y2: 3.30, color: theme.colors.weightGrad, width: 1.5, dash: 'dash' });
 
   // 左下：单层放大图（Y = XW）
   s.addShape(pptx.ShapeType.roundRect, {
@@ -478,7 +483,7 @@ function addTrainingDataSlide(ctx) {
   components.arrow(s, { x1: 5.36, y1: 5.21, x2: 4.87, y2: 5.21, color: theme.colors.backward, width: 1.6 });
 
   s.addText('为什么激活值不能算完就丢？反向计算权重梯度仍需要前向的输入 X，因此 X 通常需一直保留到相关反向计算完成（除非采用重计算）。', {
-    x: 1.02, y: 5.78, w: 6.22, h: 0.78,
+    x: 0.83, y: 5.7, w: 6.7, h: 0.94,
     fontFace: fontSans, fontSize: 15.5, color: toPptHex(theme.colors.ink), lineSpacingMultiple: 1.3, margin: 0
   });
 
@@ -494,10 +499,10 @@ function addTrainingDataSlide(ctx) {
       { lead: '反向传播：', text: '利用前向中间结果计算梯度。', accent: theme.colors.backward },
       { lead: '参数更新：', text: '利用梯度和优化器状态调整模型参数。', accent: theme.colors.positive }
     ],
-    { x: 7.82, y: 1.68, w: 4.72, h: 2.25, fontSize: 17.5, spaceAfter: 10 }
+    { x: 7.82, y: 1.68, w: 4.952, h: 1.85, fontSize: 17.5, spaceAfter: 10 }
   );
 
-  s.addText('单卡 GPU 显存的主要构成（定性示意）', {
+  s.addText('单卡 GPU 显存的主要构成', {
     x: 7.82, y: 4.16, w: 4.72, h: 0.34,
     fontFace: fontSans, fontSize: 18, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
@@ -563,7 +568,7 @@ function addActivationLifecycleSlide(ctx) {
   for (let st = 0; st < 4; st++) {
     const ry = gy1 + st * rh1;
     s.addText(`Stage ${st} (L${st * 2}–${st * 2 + 1})`, {
-      x: 0.78, y: ry, w: 1.16, h: rh1, align: 'right', valign: 'middle',
+      x: st === 1 ? 0.602 : 0.711, y: ry, w: st === 1 ? 1.338 : 1.229, h: rh1, align: 'right', valign: 'middle',
       fontFace: fontSans, fontSize: 13.5, bold: st === 0, color: toPptHex(st === 0 ? theme.colors.accent : theme.colors.inkDark), margin: 0
     });
     for (let t = 0; t < slots1; t++) {
@@ -606,12 +611,14 @@ function addActivationLifecycleSlide(ctx) {
 
   // 右侧术语定义框
   components.callout(s, {
-    x: 9.64, y: 1.62, w: 2.91, h: 1.92,
+    x: 9.64, y: 1.58, w: 3.162, h: 2.15,
+    titleX: 9.9, titleY: 1.73, titleW: 2.39,
+    bodyX: 9.9, bodyY: 2.13, bodyW: 2.832, bodyH: 1.51,
     title: '关键概念',
     accent: theme.colors.accent,
     body: [
       components.sans('• Bubble（气泡）：', { bold: true, fontSize: 14.5, color: theme.colors.inkDark }),
-      components.sans('GPU 无可执行流水线任务的空闲时段。\n', { fontSize: 14, color: theme.colors.ink }),
+      components.sans('GPU 无可执行流水线任务的空闲时段。', { fontSize: 14, color: theme.colors.ink, breakLine: true }),
       components.sans('• Micro-batch：', { bold: true, fontSize: 14.5, color: theme.colors.inkDark }),
       components.sans('训练批次的子集；教学案例中每微批含 1 个样本。', { fontSize: 14, color: theme.colors.ink })
     ]
@@ -674,7 +681,9 @@ function addActivationLifecycleSlide(ctx) {
 
   // 右下：时间-空间权衡提示
   components.callout(s, {
-    x: 9.64, y: 4.16, w: 2.91, h: 1.76,
+    x: 9.64, y: 4.16, w: 3.162, h: 1.76,
+    titleX: 9.768, titleY: 4.271, titleW: 2.653,
+    bodyX: 9.697, bodyY: 4.72, bodyW: 3.034, bodyH: 0.92,
     title: 'OS 视角：资源权衡',
     accent: theme.colors.activation,
     fill: theme.colors.activationSoft,
@@ -789,7 +798,7 @@ function addParallelismSlide(ctx) {
   s.addText(
     '结论：PP 主要在流水线阶段边界传递数据，避免 TP、CP 频繁的层内跨卡通信，因此更适合本文的低带宽集群；PP 按层分摊激活，但未切分单样本序列。',
     {
-      x: 0.78, y: 6.26, w: 11.77, h: 0.5,
+      x: 0.76, y: 6.64, w: 11.77, h: 0.5,
       fontFace: fontSans, fontSize: 17, bold: true, color: toPptHex(theme.colors.accent), valign: 'middle', margin: 0
     }
   );

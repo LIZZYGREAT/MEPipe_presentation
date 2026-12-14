@@ -187,7 +187,7 @@ function addTwoGradientsSlide(ctx) {
 
   // 底部机制说明与贡献归属（明确区分 Zero Bubble 与 MEPipe）
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.66, w: 11.77, h: 1.08,
+    x: 0.78, y: 5.66, w: 11.77, h: 1.38,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.06
   });
   s.addText(
@@ -197,7 +197,7 @@ function addTwoGradientsSlide(ctx) {
       components.sans('贡献区分：', { bold: true, fontSize: 16, color: theme.colors.accent }),
       components.sans('B/W 分离思路来自 Zero Bubble Pipeline；MEPipe 进一步将权重梯度拆为独立 GEMM 并动态调度（时间轴中用 W 表示权重梯度任务）。', { fontSize: 15, color: theme.colors.inkMuted })
     ],
-    { x: 0.98, y: 5.74, w: 11.37, h: 0.92, lineSpacingMultiple: 1.34, valign: 'middle', isTextBox: true, margin: 0 }
+    { x: 0.98, y: 5.74, w: 11.37, h: 1.2, lineSpacingMultiple: 1.34, valign: 'middle', isTextBox: true, margin: 0 }
   );
 
   s.addNotes(
@@ -249,14 +249,18 @@ function addGemmQueueSlide(ctx) {
     { y: 3.54, title: 'GEMM 2：dW_Out', sub: '输出投影权重梯度' },
     { y: 4.34, title: 'GEMM 3：dW_FFN', sub: '前馈层权重梯度' }
   ];
-  gemms.forEach((gm) => {
+  gemms.forEach((gm, idx) => {
     components.diagramBox(s, {
       x: 3.66, y: gm.y, w: 2.38, h: 0.64,
       title: gm.title, subtitle: gm.sub,
       fill: '#E8F3E5', border: theme.colors.weightGrad, titleColor: theme.colors.positive, titleSize: 13.5, subtitleSize: 11.5
     });
     components.arrow(s, { x1: 3.04, y1: gm.y + 0.32, x2: 3.62, y2: gm.y + 0.32, color: theme.colors.weightGrad, width: 1.6 });
-    components.arrow(s, { x1: 6.08, y1: gm.y + 0.32, x2: 6.62, y2: 3.86, color: theme.colors.weightGrad, width: 1.6 });
+    const ax1 = idx === 2 ? 6.06 : 6.08;
+    const ay1 = idx === 0 ? 3.012 : idx === 2 ? 4.706 : gm.y + 0.32;
+    const ax2 = idx === 2 ? 6.60 : 6.62;
+    const ay2 = idx === 0 ? 3.812 : idx === 2 ? 3.906 : 3.86;
+    components.arrow(s, { x1: ax1, y1: ay1, x2: ax2, y2: ay2, color: theme.colors.weightGrad, width: 1.6 });
   });
 
   // 3. 中右：本 GPU 本地待执行队列
@@ -361,10 +365,10 @@ function addMemoryCostAndSystemSlide(ctx) {
     seconds: 12
   });
 
-  // 上半：Stage 0 vs 后续 Stage 的显存代价对照（Fig. 7a / 7b）
+  // 上半：Stage 0 vs 后续 Stage 的显存代价对照
   components.callout(s, {
     x: 0.78, y: 1.26, w: 5.72, h: 2.02,
-    title: '显存紧张阶段（如 Stage 0 · Fig. 7a）',
+    title: '显存紧张阶段',
     accent: theme.colors.highlight,
     fill: '#FEF6F5',
     body: [
@@ -377,14 +381,15 @@ function addMemoryCostAndSystemSlide(ctx) {
 
   components.callout(s, {
     x: 6.83, y: 1.26, w: 5.72, h: 2.02,
-    title: '显存余量较大阶段（后续 Stage · Fig. 7a/b）',
+    bodyH: 1.006,
+    title: '显存余量较大阶段',
     accent: theme.colors.positive,
     fill: '#F3FAF1',
     body: [
       components.sans('后续 Stage 驻留的前向激活较少，显存余量更大。\n', { bold: true, fontSize: 16, color: theme.colors.inkDark }),
       components.sans('因此可以', { fontSize: 15.5, color: theme.colors.ink }),
       components.sans('推迟更多 W', { bold: true, fontSize: 15.5, color: theme.colors.positive }),
-      components.sans(' 到中部空窗和流水线尾部执行；若 Stage 0 也有更多显存，同样可进一步提前 F/B（Fig. 7b）。', { fontSize: 15.5, color: theme.colors.ink })
+      components.sans(' 到中部空窗和流水线尾部执行；若 Stage 0 也有更多显存，同样可进一步提前 F/B。', { fontSize: 15.5, color: theme.colors.ink })
     ]
   });
 

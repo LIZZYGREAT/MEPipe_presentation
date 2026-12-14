@@ -104,7 +104,7 @@ async function main() {
         targetSeconds: section.targetSeconds
       },
 
-      addSlide({ id, layout = 'content', title = '', titleRuns = null, subtitle = '', badge = '', source = '', seconds = 0 } = {}) {
+      addSlide({ id, layout = 'content', title = '', titleRuns = null, subtitle = '', badge = '', source = '', seconds = 0, titleX, titleY } = {}) {
         if (!id || typeof id !== 'string') {
           throw new Error(`[${section.id}] addSlide requires a string id`);
         }
@@ -123,7 +123,7 @@ async function main() {
         const slide = pptx.addSlide({ masterName });
 
         if (layout !== 'cover' && layout !== 'divider' && (title || (Array.isArray(titleRuns) && titleRuns.length > 0))) {
-          components.header(slide, { title, titleRuns, subtitle, badge });
+          components.header(slide, { title, titleRuns, subtitle, badge, titleX, titleY });
         }
 
         sectionSeconds += seconds;

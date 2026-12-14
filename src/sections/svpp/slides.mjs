@@ -108,7 +108,7 @@ function addSliceLayerArchSlide(ctx) {
       color: theme.colors.activation, width: 1.6, dash: 'dash'
     });
     s.addText(`本层 K₀,V₀`, {
-      x: col.x - 0.04, y: 3.12, w: nodeW + 0.08, h: 0.28, align: 'center',
+      x: i === 2 ? 5.605 : i === 3 ? 7.0 : col.x - 0.04, y: 3.12, w: nodeW + 0.08, h: 0.28, align: 'center',
       fontFace: fontSans, fontSize: 11, bold: true, color: toPptHex(theme.colors.activation), margin: 0
     });
 
@@ -133,14 +133,14 @@ function addSliceLayerArchSlide(ctx) {
   components.arrow(s, { x1: 1.98, y1: 2.46, x2: 2.38, y2: 2.46, color: theme.colors.forward, width: 1.6 });
   components.arrow(s, { x1: 1.98, y1: 4.14, x2: 2.38, y2: 4.14, color: theme.colors.forward, width: 1.6 });
 
-  s.addText('实线：隐藏状态（Stage 边界跨卡传递）    虚线：本层历史 K₀, V₀（留在同 GPU 本地，不跨层也不跨卡）', {
-    x: 0.78, y: 5.04, w: 7.56, h: 0.34,
+  s.addText('实线：隐藏状态（Stage 边界跨卡传递）    \n虚线：本层历史 K₀, V₀（留在同 GPU 本地，不跨层也不跨卡）', {
+    x: 0.58, y: 5.145, w: 7.56, h: 0.486,
     fontFace: fontSans, fontSize: 13.5, bold: true, color: toPptHex(theme.colors.ink), margin: 0
   });
 
   // 左下：三个核心对象的精确区分
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.48, w: 7.52, h: 1.24,
+    x: 0.6, y: 5.923, w: 7.52, h: 1.357,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.06
   });
   s.addText(
@@ -150,7 +150,7 @@ function addSliceLayerArchSlide(ctx) {
       components.sans('与 CP 的区别：', { bold: true, fontSize: 15, color: theme.colors.positive }),
       components.sans('SPP 中每层的历史 K/V 保留在负责该层的 GPU 本地，避免 CP 跨卡交换 K/V。', { fontSize: 14.5, color: theme.colors.ink })
     ],
-    { x: 0.96, y: 5.58, w: 7.16, h: 1.04, lineSpacingMultiple: 1.32, valign: 'middle', isTextBox: true, margin: 0 }
+    { x: 0.705, y: 6.056, w: 7.355, h: 1.04, lineSpacingMultiple: 1.32, valign: 'middle', isTextBox: true, margin: 0 }
   );
 
   // 右侧：单个 Attention Layer 因果掩码放大示意图
@@ -161,7 +161,7 @@ function addSliceLayerArchSlide(ctx) {
     rectRadius: 0.08
   });
   s.addText('单层 Attention 放大（因果注意力）', {
-    x: 8.78, y: 1.38, w: 3.58, h: 0.34,
+    x: 8.78, y: 1.38, w: 3.77, h: 0.34,
     fontFace: fontSans, fontSize: 16.5, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
   s.addText('输入 Xᵢ 经线性映射得到 Qᵢ, Kᵢ, Vᵢ：\nQ 查询相关性 · K 提供索引 · V 加权聚合', {
@@ -272,14 +272,14 @@ function addSliceDepsSlide(ctx) {
 
   // F -> B 折返条件箭头
   const turnX = stageXs[3] + bw / 2;
-  components.arrow(s, { x1: turnX, y1: fy1 + bh + 0.04, x2: turnX, y2: 4.54, color: theme.colors.highlight, width: 2.2 });
+  components.arrow(s, { x1: turnX, y1: 3.58, x2: turnX, y2: 4.58, color: theme.colors.highlight, width: 2.2 });
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 4.18, y: 3.82, w: 3.54, h: 0.44,
+    x: 3.806, y: 3.82, w: 4.384, h: 0.44,
     fill: { color: '#FDF2F2' }, line: { color: toPptHex(theme.colors.highlight), width: 1.0 }, rectRadius: 0.05
   });
   s.addText('本文调度条件：m0 全部切片前向完成 → 启动反向', {
-    x: 4.24, y: 3.84, w: 3.42, h: 0.4, align: 'center', valign: 'middle',
-    fontFace: fontSans, fontSize: 12.5, bold: true, color: toPptHex(theme.colors.highlight), margin: 0
+    x: 3.836, y: 3.84, w: 4.324, h: 0.4, align: 'center', valign: 'middle',
+    fontFace: fontSans, fontSize: 14, bold: true, color: toPptHex(theme.colors.highlight), margin: 0
   });
 
   // 反向网格 (y=4.58 for s1 先反向, y=5.56 for s0 后反向)
@@ -391,17 +391,17 @@ function addCoreRulesSlide(ctx) {
 
   // 关键澄清说明（避免误解为运行时抢占）
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.72, w: 5.45, h: 0.98,
+    x: 0.69, y: 5.72, w: 5.5, h: 0.98,
     fill: { color: toPptHex(theme.colors.accentSoft) }, line: { type: 'none' }, rectRadius: 0.06
   });
   s.addText('实现性质：以上规则在离线阶段生成合法的静态 F/B 调度表，而不是运行时随意抢占或“显存满了再临时等待”。', {
-    x: 0.98, y: 5.82, w: 5.05, h: 0.78, valign: 'middle',
+    x: 0.78, y: 5.82, w: 5.25, h: 0.78, valign: 'middle',
     fontFace: fontSans, fontSize: 15, bold: true, color: toPptHex(theme.colors.accent), lineSpacingMultiple: 1.3, margin: 0
   });
 
   // 右侧：TeraPipe vs SVPP Stage 0 执行顺序与驻留块数对照流程图
   s.addText('Stage 0 执行顺序与激活块变化对照（p=4, n=4, s=2）', {
-    x: 6.56, y: 1.24, w: 6.0, h: 0.36,
+    x: 6.56, y: 1.14, w: 6.057, h: 0.46,
     fontFace: fontSans, fontSize: 18, bold: true, color: toPptHex(theme.colors.inkDark), margin: 0
   });
 
@@ -588,7 +588,7 @@ function addVppChunksSlide(ctx) {
   components.arrow(s, { x1: g3MidX, y1: wrapY, x2: g0MidX, y2: wrapY, color: theme.colors.highlight, width: 2.0, endArrow: null });
   components.arrow(s, { x1: g0MidX, y1: wrapY, x2: g0MidX, y2: r2Y - 0.02, color: theme.colors.highlight, width: 2.0 });
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 8.15, y: 3.06, w: 2.6, h: 0.36,
+    x: 8.15, y: 3.04, w: 2.6, h: 0.38,
     fill: { color: '#FFFFFF' }, line: { color: toPptHex(theme.colors.highlight), width: 1.0 }, rectRadius: 0.05
   });
   s.addText('回环依赖：L3 (GPU 3) → L4 (GPU 0)', {
@@ -603,7 +603,7 @@ function addVppChunksSlide(ctx) {
 
   // 底部核心机制与代价总结
   s.addShape(pptx.ShapeType.roundRect, {
-    x: 0.78, y: 5.4, w: 11.77, h: 1.32,
+    x: 0.78, y: 5.4, w: 11.77, h: 1.62,
     fill: { color: toPptHex(theme.colors.surfaceMuted) }, line: { type: 'none' }, rectRadius: 0.08
   });
   s.addText(
@@ -613,7 +613,7 @@ function addVppChunksSlide(ctx) {
       components.sans('额外代价：', { bold: true, fontSize: 18, color: theme.colors.highlight }),
       components.sans('Chunk 是一段连续模型层，均衡划分下每张 GPU 总层数不变，但更多虚拟块会增加跨 GPU 通信次数。', { fontSize: 17.5, color: theme.colors.ink })
     ],
-    { x: 1.02, y: 5.52, w: 11.3, h: 1.08, lineSpacingMultiple: 1.38, valign: 'middle', isTextBox: true, margin: 0 }
+    { x: 1.02, y: 5.52, w: 11.3, h: 1.34, lineSpacingMultiple: 1.38, valign: 'middle', isTextBox: true, margin: 0 }
   );
 
   s.addNotes(
